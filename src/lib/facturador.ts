@@ -92,6 +92,16 @@ function configuracionApi() {
   return { baseUrl, ruc }
 }
 
+/** Cabeceras comunes; agrega `Authorization: Bearer` si hay FACTURADOR_API_KEY. */
+function cabeceras(extra: Record<string, string> = {}): Record<string, string> {
+  const apiKey = process.env.FACTURADOR_API_KEY
+  return {
+    Accept: 'application/json',
+    ...extra,
+    ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+  }
+}
+
 function interpretar(data: Record<string, unknown>): ResultadoFacturador {
   const estado = String(data.estado || '')
   const exito = ESTADOS_EXITO.has(estado)
@@ -161,14 +171,14 @@ export async function enviarComprobante(factura: FacturaParaEnvio): Promise<Resu
   try {
     response = await fetch(`${raiz}?incluir=xml,cdr`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: cabeceras({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
   } catch {
     // Timeout o corte de red: no asumir que falló. Si el comprobante existe, usar su estado;
     // si no existe (404) no llegó y se puede reenviar con el mismo número.
-    const consulta = await fetch(`${raiz}/${codigo}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS) }).catch(() => null)
+    const consulta = await fetch(`${raiz}/${codigo}`, { headers: cabeceras(), signal: AbortSignal.timeout(TIMEOUT_MS) }).catch(() => null)
     if (consulta?.ok) {
       const data = await consulta.json()
       return interpretar(data)
@@ -192,7 +202,7 @@ export async function enviarComprobante(factura: FacturaParaEnvio): Promise<Resu
 export async function obtenerCdr(tipoComprobante: string, numeracion: string): Promise<string | null> {
   const { baseUrl, ruc } = configuracionApi()
   const response = await fetch(`${baseUrl}/empresas/${ruc}/comprobantes/${tipoComprobante}-${numeracion}`, {
-    headers: { Accept: 'application/json' },
+    headers: cabeceras(),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   })
   if (!response.ok) return null
