@@ -46,7 +46,7 @@ Proyecto inicial para un sistema ERP/POS de gestión de spa con Next.js 14, Post
   - `FACTURADOR_URL`: URL base del servicio (ej. `https://facturador.peru-hub.com`).
   - `FACTURADOR_RUC_EMISOR`: RUC emisor (11 dígitos) que va en la URL `/empresas/{ruc}/comprobantes`.
   - `CRON_SECRET` (opcional): permite que un cron llame `POST /api/facturacion/resumen-diario` (descarga los CDR pendientes de facturas/notas, que el facturador conserva 7 días) con `Authorization: Bearer`.
-  - `FACTURADOR_API_KEY`: API key del facturador, enviada como `Authorization: Bearer <key>` en todas las llamadas (solo backend, no exponer al cliente).
+  - `FACTURADOR_API_KEY`: API key del facturador, enviada como `X-API-Key` en todas las llamadas (solo backend, no exponer al cliente).
   - Se llama solo desde el backend. Las boletas quedan `generado` y el facturador las declara solo en el resumen diario (00:10 hora de Lima); ya no se llama a `/resumenes-diarios`.
   - Razón social, dirección fiscal y UBIGEO del emisor se configuran en Ajustes/Configuracion (`razonSocial`, `direccionFiscal`, `codigoUbigeo`), no como variables de entorno.
   - Una Factura exige que el cliente tenga RUC registrado; una Boleta acepta DNI o RUC.

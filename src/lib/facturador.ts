@@ -92,14 +92,28 @@ function configuracionApi() {
   return { baseUrl, ruc }
 }
 
-/** Cabeceras comunes; agrega `Authorization: Bearer` si hay FACTURADOR_API_KEY. */
+if (!process.env.FACTURADOR_API_KEY) {
+  console.warn('FACTURADOR_API_KEY vacía: se enviará sin clave')
+}
+
+/** Cabeceras comunes de TODA llamada al facturador; agrega `X-API-Key` si hay FACTURADOR_API_KEY. Nunca loguear estas cabeceras. */
 function cabeceras(extra: Record<string, string> = {}): Record<string, string> {
   const apiKey = process.env.FACTURADOR_API_KEY
   return {
     Accept: 'application/json',
     ...extra,
-    ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+    ...(apiKey ? { 'X-API-Key': apiKey } : {}),
   }
+}
+
+/** 401/403 del facturador: error de configuración de la API key, no de datos. Reintentar no sirve hasta corregir la clave. */
+export class FacturadorAuthError extends Error {}
+
+function errorAuth(status: number, data: unknown) {
+  const detalle = mensajeHttp(status, data)
+  const msg = `Facturador rechazó la API key (HTTP ${status}): ${detalle}. Revisar FACTURADOR_API_KEY; el comprobante queda pendiente de reenvío.`
+  console.error(msg)
+  return new FacturadorAuthError(msg)
 }
 
 function interpretar(data: Record<string, unknown>): ResultadoFacturador {
@@ -183,10 +197,14 @@ export async function enviarComprobante(factura: FacturaParaEnvio): Promise<Resu
       const data = await consulta.json()
       return interpretar(data)
     }
+    if (consulta && (consulta.status === 401 || consulta.status === 403)) {
+      throw errorAuth(consulta.status, await consulta.json().catch(() => null))
+    }
     throw new Error('No se pudo confirmar el envío al facturador; reintenta con el mismo número de comprobante')
   }
 
   const data = await response.json().catch(() => null)
+  if (response.status === 401 || response.status === 403) throw errorAuth(response.status, data)
   if (response.status !== 201 || !data) {
     throw new Error(mensajeHttp(response.status, data))
   }
@@ -205,6 +223,9 @@ export async function obtenerCdr(tipoComprobante: string, numeracion: string): P
     headers: cabeceras(),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   })
+  if (response.status === 401 || response.status === 403) {
+    throw errorAuth(response.status, await response.json().catch(() => null))
+  }
   if (!response.ok) return null
   const data = await response.json().catch(() => null)
   return typeof data?.cdr === 'string' ? data.cdr : null
