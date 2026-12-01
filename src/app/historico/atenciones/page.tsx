@@ -120,6 +120,54 @@ function DetalleAtencion({ atencion, onClose, onFotosCambio }: { atencion: Atenc
   )
 }
 
+function EvolucionCliente({ atenciones }: { atenciones: Atencion[] }) {
+  // Las fotos pertenecen a la visita; se agrupan las líneas de tratamiento por visita, de la más antigua a la más reciente.
+  const visitas = useMemo(() => {
+    const mapa = new Map<string, { atencionId: string; fecha: string; lineas: Atencion[]; fotos: Foto[] }>()
+    for (const linea of atenciones) {
+      const visita = mapa.get(linea.atencionId) ?? { atencionId: linea.atencionId, fecha: linea.horaInicio, lineas: [], fotos: linea.fotos }
+      visita.lineas.push(linea)
+      if (linea.horaInicio < visita.fecha) visita.fecha = linea.horaInicio
+      mapa.set(linea.atencionId, visita)
+    }
+    return Array.from(mapa.values()).sort((a, b) => a.fecha.localeCompare(b.fecha))
+  }, [atenciones])
+
+  if (visitas.length === 0) {
+    return <p className="mt-5 text-sm text-slate-500">No hay atenciones para mostrar la evolución.</p>
+  }
+
+  return (
+    <ol className="mt-5 space-y-5 border-l-2 border-emerald-200 pl-5">
+      {visitas.map((visita) => (
+        <li key={visita.atencionId} className="relative">
+          <span className="absolute -left-[27px] top-1.5 h-3 w-3 rounded-full bg-emerald-600" aria-hidden />
+          <p className="text-sm font-semibold text-emerald-900">{new Date(visita.fecha).toLocaleDateString('es-PE', { day: '2-digit', month: 'long', year: 'numeric' })}</p>
+          <ul className="mt-1 space-y-1 text-sm text-slate-700">
+            {visita.lineas.map((linea) => (
+              <li key={linea.id}>
+                <span className="font-medium">{linea.tratamiento.nombre}</span>
+                <span className="text-slate-500"> · {linea.esteticista.name} · {estadoLabels[linea.estado]}</span>
+                {linea.notas && <p className="text-slate-600">{linea.notas}</p>}
+              </li>
+            ))}
+          </ul>
+          {visita.fotos.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {visita.fotos.map((foto) => (
+                <a key={foto.id} href={foto.url} target="_blank" rel="noreferrer" title={foto.descripcion || formatearFechaFoto(foto.creadoAt)}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={foto.url} alt={foto.descripcion || formatearFechaFoto(foto.creadoAt)} className="h-24 w-24 rounded-xl border border-slate-200 object-cover" />
+                </a>
+              ))}
+            </div>
+          )}
+        </li>
+      ))}
+    </ol>
+  )
+}
+
 function HistoricoAtencionesContent() {
   const searchParams = useSearchParams()
 
@@ -134,6 +182,9 @@ function HistoricoAtencionesContent() {
   const [loading, setLoading] = useState(true)
   const [sinPermiso, setSinPermiso] = useState(false)
   const [detalle, setDetalle] = useState<Atencion | null>(null)
+  const [vista, setVista] = useState<'lista' | 'evolucion'>('lista')
+  const [evolucion, setEvolucion] = useState<Atencion[]>([])
+  const [cargandoEvolucion, setCargandoEvolucion] = useState(false)
   const [filtros, setFiltros] = useState(() => ({
     clienteId: searchParams.get('clienteId') || '',
     tratamientoId: '',
@@ -204,6 +255,27 @@ function HistoricoAtencionesContent() {
 
   useEffect(() => { void buscar(1) }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const clienteSeleccionado = Boolean(filtros.clienteId)
+
+  const cargarEvolucion = async () => {
+    setCargandoEvolucion(true)
+    const params = new URLSearchParams()
+    Object.entries(filtros).forEach(([key, value]) => { if (value && key !== 'estado') params.set(key, value) })
+    params.set('pageSize', '100')
+    const response = await fetch(`/api/atenciones?${params.toString()}`)
+    const data = response.ok ? await response.json() : null
+    setEvolucion(Array.isArray(data?.items) ? data.items.filter((item: Atencion) => item.estado !== 'CANCELADA') : [])
+    setCargandoEvolucion(false)
+  }
+
+  useEffect(() => {
+    if (vista === 'evolucion' && clienteSeleccionado) void cargarEvolucion()
+  }, [vista, filtros.clienteId, atenciones]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!clienteSeleccionado) setVista('lista')
+  }, [clienteSeleccionado])
+
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
 
   return (
@@ -217,7 +289,7 @@ function HistoricoAtencionesContent() {
 
         {sinPermiso ? (
           <div className="card-surface">
-            <p className="text-sm text-slate-600">No tienes permisos para ver este histórico. Solo administradores y gerentes pueden acceder.</p>
+            <p className="text-sm text-slate-600">No tienes permisos para ver este histórico. Tu perfil no tiene acceso a esta sección.</p>
           </div>
         ) : (
           <>
@@ -339,9 +411,25 @@ function HistoricoAtencionesContent() {
 
             <div className="card-surface overflow-x-auto">
               <div className="flex items-center justify-between gap-4">
-                <h2 className="text-xl font-semibold text-emerald-900">Resultados ({total})</h2>
+                <h2 className="text-xl font-semibold text-emerald-900">{vista === 'evolucion' ? 'Evolución del tratamiento' : `Resultados (${total})`}</h2>
+                {clienteSeleccionado && (
+                  <div className="flex gap-2">
+                    {(['lista', 'evolucion'] as const).map((opcion) => (
+                      <button
+                        key={opcion}
+                        type="button"
+                        onClick={() => setVista(opcion)}
+                        className={`rounded-full px-4 py-1.5 text-sm font-semibold transition ${vista === opcion ? 'bg-[#00483f] text-white' : 'border border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+                      >
+                        {opcion === 'lista' ? 'Lista' : 'Evolución'}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
-              {loading ? (
+              {vista === 'evolucion' && clienteSeleccionado ? (
+                cargandoEvolucion ? <p className="mt-5 text-sm text-slate-500">Cargando...</p> : <EvolucionCliente atenciones={evolucion} />
+              ) : loading ? (
                 <p className="mt-5 text-sm text-slate-500">Cargando...</p>
               ) : atenciones.length === 0 ? (
                 <p className="mt-5 text-sm text-slate-500">No se encontraron atenciones con estos filtros.</p>

@@ -43,6 +43,7 @@ export default function ProductosPage() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [subiendoFotoId, setSubiendoFotoId] = useState<string | null>(null)
+  const [fotoPendiente, setFotoPendiente] = useState<File | null>(null)
   const [mostrarFormulario, setMostrarFormulario] = useState(false)
   const [busqueda, setBusqueda] = useState('')
   const [pagina, setPagina] = useState(1)
@@ -70,6 +71,7 @@ export default function ProductosPage() {
 
   const abrirNuevo = () => {
     setEditingId(null)
+    setFotoPendiente(null)
     setForm(emptyForm)
     setMostrarFormulario(true)
   }
@@ -101,7 +103,15 @@ export default function ProductosPage() {
       toast.error(result.error || 'No se pudo guardar el producto')
       return
     }
-    const guardado = normalizeProducto(result)
+    let guardado = normalizeProducto(result)
+    if (!editingId && fotoPendiente) {
+      const body = new FormData()
+      body.append('file', fotoPendiente)
+      const fotoRes = await fetch(`/api/productos/${guardado.id}/imagen`, { method: 'POST', body })
+      if (fotoRes.ok) guardado = normalizeProducto(await fotoRes.json())
+      else toast.error('El producto se creó, pero no se pudo subir la foto. Edítalo para reintentar.')
+    }
+    setFotoPendiente(null)
     setProductos((prev) => (editingId ? prev.map((item) => (item.id === editingId ? guardado : item)) : [guardado, ...prev]))
     setMostrarFormulario(false)
     toast.success(editingId ? 'Producto actualizado' : 'Producto creado')
@@ -117,6 +127,9 @@ export default function ProductosPage() {
     setProductos((prev) => prev.filter((item) => item.id !== id))
     toast.success('Producto eliminado')
   }
+
+  let etiquetaBotonFoto = 'Elegir foto'
+  if (editingId) etiquetaBotonFoto = subiendoFotoId === editingId ? 'Subiendo...' : 'Subir foto'
 
   const subirFoto = async (id: string, file: File) => {
     setSubiendoFotoId(id)
@@ -293,26 +306,35 @@ export default function ProductosPage() {
                 placeholder="Escanea o escribe el código"
               />
 
-              {editingId && (
-                <div>
-                  <label className="block text-sm font-medium text-slate-700">Foto del producto</label>
-                  <label className="mt-2 inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50">
-                    {subiendoFotoId === editingId && <Spinner />}
-                    {subiendoFotoId === editingId ? 'Subiendo...' : 'Subir foto'}
+              <div>
+                <label className="block text-sm font-medium text-slate-700">Foto del producto</label>
+                <div className="mt-2 flex flex-wrap items-center gap-3">
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50">
+                    {editingId && subiendoFotoId === editingId && <Spinner />}
+                    {etiquetaBotonFoto}
                     <input
                       type="file"
                       accept="image/jpeg,image/png,image/webp,image/heic"
                       className="hidden"
-                      disabled={subiendoFotoId === editingId}
+                      disabled={!!editingId && subiendoFotoId === editingId}
                       onChange={(event) => {
                         const file = event.target.files?.[0]
-                        if (file) void subirFoto(editingId, file)
+                        if (file) {
+                          if (editingId) void subirFoto(editingId, file)
+                          else setFotoPendiente(file)
+                        }
                         event.target.value = ''
                       }}
                     />
                   </label>
+                  {!editingId && fotoPendiente && (
+                    <span className="text-sm text-slate-600">
+                      {fotoPendiente.name}{' '}
+                      <button type="button" onClick={() => setFotoPendiente(null)} className="font-semibold text-rose-600">Quitar</button>
+                    </span>
+                  )}
                 </div>
-              )}
+              </div>
 
               <button
                 type="button"
