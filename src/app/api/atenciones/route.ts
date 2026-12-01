@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { requireApiAuth } from '@/lib/api-auth'
 import { auth } from '@/lib/auth'
 import { cambiarEstadoCabina } from '@/lib/cabinas'
+import { clienteTieneAtencionEnCurso } from '@/lib/atenciones'
 import { rangoDiaPeru } from '@/lib/fechas'
 import { urlFirmada } from '@/lib/storage'
 
@@ -22,6 +23,7 @@ const include = {
   },
   tratamiento: { select: { id: true, nombre: true, duracionMin: true, precio: true } },
   esteticista: { select: { id: true, name: true } },
+  factura: { select: { id: true, tipo: true, numeracionComprobante: true, total: true } },
 } satisfies Prisma.AtencionTratamientoInclude
 
 type LineaConAtencion = Prisma.AtencionTratamientoGetPayload<{ include: typeof include }>
@@ -53,6 +55,12 @@ export async function GET(req: Request) {
   const page = Math.max(1, Number(url.searchParams.get('page')) || 1)
   const pageSize = Math.min(PAGE_SIZE_MAX, Math.max(1, Number(url.searchParams.get('pageSize')) || PAGE_SIZE_DEFAULT))
 
+  // El esteticista solo consulta el historial (y fotos) de clientes con una atención en curso.
+  const session = await auth()
+  if (session?.user?.role === 'ESTETICISTA' && !(clienteId && (await clienteTieneAtencionEnCurso(clienteId)))) {
+    return NextResponse.json({ items: [], total: 0, page, pageSize })
+  }
+
   const where = {
     ...(tratamientoId ? { tratamientoId } : {}),
     ...(esteticistaId ? { esteticistaId } : {}),
@@ -75,128 +83,69 @@ export async function GET(req: Request) {
       : {}),
   }
 
-  const [atenciones, total] = await Promise.all([
+  // Comprobantes "sueltos" (p. ej. compra solo de productos): los que no están amarrados a ninguna
+  // atención con tratamientos. Los que sí lo están ya aparecen junto a su atención. Solo se mezclan
+  // cuando se pidió (incluirComprobantes), no hay filtros propios de una atención y el rol no es ESTETICISTA.
+  const filtroSoloAtencion = Boolean(tratamientoId || cabinaId || esteticistaId || estado)
+  const incluirComprobantes =
+    url.searchParams.get('incluirComprobantes') === '1' && !filtroSoloAtencion && session?.user?.role !== 'ESTETICISTA'
+
+  const whereComprobantes: Prisma.FacturaWhereInput = {
+    activo: true,
+    atencionTratamientos: { none: {} },
+    atencionProductos: { none: { atencion: { tratamientos: { some: {} } } } },
+    ...(clienteId ? { clienteId } : {}),
+    ...(desde || hasta
+      ? {
+          fechaHora: {
+            ...(desde ? { gte: rangoDiaPeru(desde).gte } : {}),
+            ...(hasta ? { lte: rangoDiaPeru(hasta).lte } : {}),
+          },
+        }
+      : {}),
+  }
+
+  const [atenciones, total, comprobantes, totalComprobantes] = await Promise.all([
     prisma.atencionTratamiento.findMany({
       where,
       include,
       orderBy: { horaInicio: 'desc' },
-      skip: (page - 1) * pageSize,
-      take: pageSize,
+      skip: incluirComprobantes ? 0 : (page - 1) * pageSize,
+      take: incluirComprobantes ? page * pageSize : pageSize,
     }),
     prisma.atencionTratamiento.count({ where }),
+    incluirComprobantes
+      ? prisma.factura.findMany({
+          where: whereComprobantes,
+          include: {
+            cliente: { select: { id: true, nombre: true } },
+            items: { select: { id: true, nombre: true, cantidad: true, total: true } },
+          },
+          orderBy: { fechaHora: 'desc' },
+          take: page * pageSize,
+        })
+      : [],
+    incluirComprobantes ? prisma.factura.count({ where: whereComprobantes }) : 0,
   ])
 
-  return NextResponse.json({ items: await Promise.all(atenciones.map(aplanar)), total, page, pageSize })
-}
+  const itemsAtencion = (await Promise.all(atenciones.map(aplanar))).map((item) => ({ ...item, tipoRegistro: 'ATENCION' as const }))
+  if (!incluirComprobantes) return NextResponse.json({ items: itemsAtencion, total, page, pageSize })
 
-export async function POST(req: Request) {
-  const guard = await requireApiAuth(['ADMIN', 'SUPERVISOR', 'ESTETICISTA'])
-  if (guard) return guard
+  const itemsComprobante = comprobantes.map((factura) => ({
+    tipoRegistro: 'COMPROBANTE' as const,
+    id: factura.id,
+    horaInicio: factura.fechaHora ?? factura.creadoAt,
+    cliente: factura.cliente,
+    tipo: factura.tipo,
+    numeracionComprobante: factura.numeracionComprobante,
+    total: factura.total,
+    metodoPago: factura.metodoPago,
+    items: factura.items,
+  }))
 
-  const body = await req.json()
-  if (!body.clienteId || !body.tratamientoId || !body.esteticistaId) {
-    return NextResponse.json(
-      { error: 'clienteId, tratamientoId y esteticistaId son requeridos' },
-      { status: 400 }
-    )
-  }
+  const mezclados = [...itemsAtencion, ...itemsComprobante]
+    .sort((a, b) => new Date(b.horaInicio).getTime() - new Date(a.horaInicio).getTime())
+    .slice((page - 1) * pageSize, page * pageSize)
 
-  const session = await auth()
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: 'Usuario requerido' }, { status: 401 })
-  }
-
-  const esteticista = await prisma.user.findUnique({ where: { id: body.esteticistaId } })
-  if (esteticista?.role !== 'ESTETICISTA') {
-    return NextResponse.json({ error: 'El usuario seleccionado no es un esteticista' }, { status: 400 })
-  }
-
-  const tratamiento = await prisma.tratamiento.findUnique({ where: { id: body.tratamientoId } })
-  if (!tratamiento) {
-    return NextResponse.json({ error: 'Tratamiento no encontrado' }, { status: 404 })
-  }
-
-  // Solo ADMIN/SUPERVISOR pueden acordar un precio distinto al del catálogo; la esteticista
-  // siempre asigna el tratamiento al precio de catálogo.
-  const puedeCambiarPrecio = session.user.role === 'ADMIN' || session.user.role === 'SUPERVISOR'
-  const precioBody = Number(body.precio)
-  const precio = puedeCambiarPrecio && Number.isFinite(precioBody) && precioBody >= 0 ? precioBody : tratamiento.precio
-
-  try {
-    const atencion = await prisma.$transaction(async (tx) => {
-      if (body.cabinaId) {
-        const cabina = await tx.cabina.findUnique({ where: { id: body.cabinaId } })
-        if (!cabina) throw new Error('CABINA_NO_ENCONTRADA')
-        if (cabina.estado !== 'DISPONIBLE') throw new Error('CABINA_NO_DISPONIBLE')
-      }
-
-      if (body.citaId) {
-        const cita = await tx.cita.findUnique({ where: { id: body.citaId } })
-        if (!cita || cita.registrado || !['PENDIENTE', 'CONFIRMADA'].includes(cita.estado)) {
-          throw new Error('CITA_NO_DISPONIBLE')
-        }
-        const configuracion = await tx.configuracion.upsert({ where: { id: 'default' }, update: {}, create: { id: 'default' } })
-        const limiteExpiracion = new Date(cita.fecha.getTime() + configuracion.horasExpiracionCita * 60 * 60 * 1000)
-        if (limiteExpiracion <= new Date()) {
-          await tx.cita.update({ where: { id: cita.id }, data: { estado: 'EXPIRADA' } })
-          throw new Error('CITA_EXPIRADA')
-        }
-      }
-
-      const nueva = await tx.atencion.create({
-        data: {
-          clienteId: body.clienteId,
-          cabinaId: body.cabinaId || null,
-          citaId: body.citaId || null,
-          notas: body.notas || null,
-          tratamientos: {
-            create: {
-              tratamientoId: body.tratamientoId,
-              esteticistaId: body.esteticistaId,
-              orden: 0,
-              precio,
-              precioCatalogo: tratamiento.precio,
-            },
-          },
-        },
-        include: {
-          cliente: { select: { id: true, nombre: true } },
-          cabina: { select: { id: true, nombre: true } },
-          tratamientos: {
-            include: {
-              tratamiento: { select: { id: true, nombre: true, diasProximoTratamiento: true } },
-              esteticista: { select: { id: true, name: true } },
-            },
-          },
-        },
-      })
-
-      if (body.cabinaId) {
-        await cambiarEstadoCabina(tx, {
-          cabinaId: body.cabinaId,
-          estadoNuevo: 'ATENCION',
-          usuarioId: session.user.id,
-          atencionId: nueva.id,
-        })
-      }
-
-      return nueva
-    })
-
-    return NextResponse.json(atencion, { status: 201 })
-  } catch (error) {
-    if (error instanceof Error && error.message === 'CABINA_NO_DISPONIBLE') {
-      return NextResponse.json({ error: 'La cabina no está disponible' }, { status: 409 })
-    }
-    if (error instanceof Error && error.message === 'CABINA_NO_ENCONTRADA') {
-      return NextResponse.json({ error: 'Cabina no encontrada' }, { status: 404 })
-    }
-    if (error instanceof Error && error.message === 'CITA_EXPIRADA') {
-      return NextResponse.json({ error: 'La cita ha expirado y ya no puede registrarse' }, { status: 409 })
-    }
-    if (error instanceof Error && error.message === 'CITA_NO_DISPONIBLE') {
-      return NextResponse.json({ error: 'La cita ya no está disponible' }, { status: 409 })
-    }
-    throw error
-  }
+  return NextResponse.json({ items: mezclados, total: total + totalComprobantes, page, pageSize })
 }
