@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import { ClienteHistorialLink } from '@/components/ClienteHistorialLink'
 import { AtencionFotos } from '@/components/AtencionFotos'
+import { AtencionComentarios } from '@/components/AtencionComentarios'
 import { useToast } from '@/components/Toast'
 import { SearchSelect } from '@/components/SearchSelect'
 
@@ -534,7 +535,7 @@ export function AtencionEnCursoPanel({ atencion, cabinaId, onClose, onChanged }:
         })}
       </div>
 
-      {(rol === 'ADMIN' || rol === 'SUPERVISOR' || rol === 'ESTETICISTA') && (
+      {(rol === 'ADMIN' || rol === 'SUPERVISOR') && (
         <div className="rounded-2xl border border-slate-200 p-3">
           <p className="text-sm font-semibold text-slate-700">Agregar tratamiento o producto</p>
           <div className="mt-2 flex flex-wrap items-end gap-2">
@@ -635,7 +636,10 @@ export function AtencionEnCursoPanel({ atencion, cabinaId, onClose, onChanged }:
       )}
 
       <div className="grid items-start gap-4 lg:grid-cols-2">
-        <AtencionFotos atencionId={atencion.id} />
+        <div className="space-y-4">
+          <AtencionFotos atencionId={atencion.id} />
+          <AtencionComentarios atencionId={atencion.id} />
+        </div>
 
         <div className="rounded-3xl border border-slate-200 p-4">
           <p className="text-sm font-semibold text-slate-700">Productos agregados</p>

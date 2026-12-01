@@ -11,6 +11,7 @@ import { imprimirTicket, puedeImprimirTicket, type TicketEmpresaInfo } from '@/l
 import { SearchSelect } from '@/components/SearchSelect'
 
 const FACTURAS_PAGE_SIZE = 10
+const RECARGO_TARJETA_PORCENTAJE = 5
 
 interface Cliente {
   id: string
@@ -154,6 +155,9 @@ function FacturacionContent() {
   const [empresa, setEmpresa] = useState<TicketEmpresaInfo>({ nombreEmpresa: 'Spaxión Centro Estético' })
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
+  // Recargo por pagar con tarjeta: la casilla lo activa; `recargoManual` permite ajustar el monto calculado.
+  const [aplicarRecargo, setAplicarRecargo] = useState(false)
+  const [recargoManual, setRecargoManual] = useState<string | null>(null)
   const [guardandoPendiente, setGuardandoPendiente] = useState(false)
   const [reenviandoId, setReenviandoId] = useState<string | null>(null)
 
@@ -209,9 +213,19 @@ function FacturacionContent() {
     [itemsValidos],
   )
   const subtotal = subtotalPendientes + subtotalManual
-  const total = subtotal
+  // Con pago combinado, el recargo se calcula sobre lo que se paga con tarjeta; los montos de los
+  // métodos suman el subtotal y el recargo se cobra aparte con tarjeta.
+  const montoTarjeta = form.pagoMixto
+    ? form.pagos.filter((p) => p.metodo === 'TARJETA').reduce((sum, p) => sum + (Number(p.monto) || 0), 0)
+    : form.metodoPago === 'TARJETA' ? subtotal : 0
+  const hayTarjeta = montoTarjeta > 0
+  const recargoCalculado = Math.round(montoTarjeta * RECARGO_TARJETA_PORCENTAJE) / 100
+  const recargo = hayTarjeta && aplicarRecargo
+    ? Math.max(0, recargoManual !== null ? Number(recargoManual) || 0 : recargoCalculado)
+    : 0
+  const total = Math.round((subtotal + recargo) * 100) / 100
 
-  const pagosDescuadrados = form.pagoMixto && Math.abs(total - form.pagos.reduce((sum, p) => sum + (Number(p.monto) || 0), 0)) > 0.01
+  const pagosDescuadrados = form.pagoMixto && Math.abs(subtotal - form.pagos.reduce((sum, p) => sum + (Number(p.monto) || 0), 0)) > 0.01
 
   const clientesFiltrados = useMemo(() => {
     const query = clienteQuery.trim().toLowerCase()
@@ -535,6 +549,8 @@ function FacturacionContent() {
   }
 
   const resetForm = () => {
+    setAplicarRecargo(false)
+    setRecargoManual(null)
     setForm({
       clienteId: '',
       tipo: 'BOLETA',
@@ -576,6 +592,7 @@ function FacturacionContent() {
         `Cliente: ${clienteQuery}`,
         `Tipo: ${form.tipo.replace('_', ' ')}`,
         `Pago: ${form.pagoMixto ? 'Mixto' : form.metodoPago}`,
+        ...(recargo > 0 ? [`Recargo tarjeta: S/ ${recargo.toFixed(2)}`] : []),
         `Total: S/ ${total.toFixed(2)}`,
       ],
       textoConfirmar: 'Registrar',
@@ -605,6 +622,7 @@ function FacturacionContent() {
         preciosProducto,
         tipo: form.tipo,
         metodoPago: form.metodoPago,
+        recargo,
         pagos: form.pagoMixto ? form.pagos.map((p) => ({ metodo: p.metodo, monto: Number(p.monto) || 0 })) : undefined,
         items: itemsValidos,
       }),
@@ -1074,6 +1092,28 @@ function FacturacionContent() {
                   <span>Subtotal</span>
                   <span>S/ {subtotal.toFixed(2)}</span>
                 </div>
+
+                {hayTarjeta && (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600">
+                    <label className="flex items-center gap-2 font-medium">
+                      <input type="checkbox" checked={aplicarRecargo} onChange={(event) => { setAplicarRecargo(event.target.checked); setRecargoManual(null) }} />
+                      Recargo por tarjeta {RECARGO_TARJETA_PORCENTAJE}%
+                    </label>
+                    {aplicarRecargo && (
+                      <div className="flex items-center gap-2">
+                        <span>S/</span>
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={recargoManual ?? recargoCalculado.toFixed(2)}
+                          onChange={(event) => setRecargoManual(event.target.value)}
+                          className="field !mt-0 w-24 !py-1 text-right"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="mt-4 flex items-center justify-between border-t border-dashed border-[#dfe8e0] pt-4">
                   <span className="text-[15px] font-extrabold text-[#173d36]">Total</span>

@@ -12,7 +12,7 @@ const include = {
 }
 
 export async function POST(req: Request, { params }: { params: { id: string } }) {
-  const guard = await requireApiAuth(['ADMIN', 'SUPERVISOR', 'ESTETICISTA'])
+  const guard = await requireApiAuth(['ADMIN', 'SUPERVISOR'])
   if (guard) return guard
 
   const body = await req.json()

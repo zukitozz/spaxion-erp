@@ -5,6 +5,8 @@ import { useSearchParams } from 'next/navigation'
 import { Camera } from 'lucide-react'
 import { Modal } from '@/components/Modal'
 import { AtencionFotos } from '@/components/AtencionFotos'
+import { AtencionComentarios } from '@/components/AtencionComentarios'
+import { useSession } from 'next-auth/react'
 
 interface Cliente { id: string; nombre: string }
 interface Tratamiento { id: string; nombre: string; precio?: number }
@@ -48,10 +50,11 @@ interface Atencion {
   precioCatalogo: number | null
   cabina: Cabina | null
   cliente: Cliente
-  tratamiento: { id: string; nombre: string; duracionMin: number; precio: number }
+  tratamiento: { id: string; nombre: string; duracionMin: number; precio: number | null }
   esteticista: Esteticista
   cita: { id: string; fecha: string } | null
   fotos: Foto[]
+  comentarios?: { id: string; texto: string; creadoAt: string; usuario: { id: string; name: string } | null }[]
 }
 
 /** true si el precio acordado difiere del precio de catálogo capturado en ese momento. */
@@ -61,7 +64,7 @@ function precioFueModificado(atencion: Pick<Atencion, 'precio' | 'precioCatalogo
 }
 
 function costoAtencion(atencion: Atencion) {
-  return atencion.precio ?? atencion.tratamiento.precio
+  return atencion.precio ?? atencion.tratamiento.precio ?? 0
 }
 
 const estadoLabels: Record<Atencion['estado'], string> = {
@@ -101,13 +104,13 @@ function FotosPreview({ fotos }: { fotos: Foto[] }) {
   )
 }
 
-function DetalleAtencion({ atencion, onClose, onFotosCambio }: { atencion: Atencion; onClose: () => void; onFotosCambio: () => void }) {
+function DetalleAtencion({ atencion, onClose, onFotosCambio, verMontos }: { atencion: Atencion; onClose: () => void; onFotosCambio: () => void; verMontos: boolean }) {
   return (
     <Modal title={atencion.cliente.nombre} onClose={onClose}>
       <div className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
           <div><p className="text-xs uppercase tracking-[0.2em] text-slate-500">Tratamiento</p><p className="text-sm font-semibold text-slate-900">{atencion.tratamiento.nombre}</p></div>
-          <div>
+          {verMontos && <div>
             <p className="text-xs uppercase tracking-[0.2em] text-slate-500">Costo</p>
             <p className="flex items-center gap-2 text-sm font-semibold text-slate-900">
               S/ {costoAtencion(atencion).toFixed(2)}
@@ -117,14 +120,14 @@ function DetalleAtencion({ atencion, onClose, onFotosCambio }: { atencion: Atenc
                 </span>
               )}
             </p>
-          </div>
+          </div>}
           <div><p className="text-xs uppercase tracking-[0.2em] text-slate-500">Cabina</p><p className="text-sm text-slate-700">{atencion.cabina?.nombre ?? 'Sin cabina'}</p></div>
           <div><p className="text-xs uppercase tracking-[0.2em] text-slate-500">Esteticista</p><p className="text-sm text-slate-700">{atencion.esteticista.name}</p></div>
           <div><p className="text-xs uppercase tracking-[0.2em] text-slate-500">Inicio</p><p className="text-sm text-slate-700">{new Date(atencion.horaInicio).toLocaleString('es-PE')}</p></div>
           <div><p className="text-xs uppercase tracking-[0.2em] text-slate-500">Duración</p><p className="text-sm text-slate-700">{calcularDuracion(atencion)}</p></div>
           <div><p className="text-xs uppercase tracking-[0.2em] text-slate-500">Cita</p><p className="text-sm text-slate-700">{atencion.cita ? new Date(atencion.cita.fecha).toLocaleString('es-PE') : 'Walk-in'}</p></div>
           <div><p className="text-xs uppercase tracking-[0.2em] text-slate-500">Estado</p><p className="text-sm text-slate-700">{estadoLabels[atencion.estado]}</p></div>
-          {atencion.factura && (
+          {verMontos && atencion.factura && (
             <div><p className="text-xs uppercase tracking-[0.2em] text-slate-500">Comprobante</p><p className="text-sm text-slate-700">{etiquetaComprobante(atencion.factura)} · S/ {atencion.factura.total.toFixed(2)}</p></div>
           )}
         </div>
@@ -137,6 +140,7 @@ function DetalleAtencion({ atencion, onClose, onFotosCambio }: { atencion: Atenc
         )}
 
         <AtencionFotos atencionId={atencion.atencionId} onCambio={onFotosCambio} />
+        <AtencionComentarios atencionId={atencion.atencionId} onCambio={onFotosCambio} />
       </div>
     </Modal>
   )
@@ -145,9 +149,9 @@ function DetalleAtencion({ atencion, onClose, onFotosCambio }: { atencion: Atenc
 function EvolucionCliente({ atenciones }: { atenciones: Atencion[] }) {
   // Las fotos pertenecen a la visita; se agrupan las líneas de tratamiento por visita, de la más antigua a la más reciente.
   const visitas = useMemo(() => {
-    const mapa = new Map<string, { atencionId: string; fecha: string; lineas: Atencion[]; fotos: Foto[] }>()
+    const mapa = new Map<string, { atencionId: string; fecha: string; lineas: Atencion[]; fotos: Foto[]; comentarios: NonNullable<Atencion['comentarios']> }>()
     for (const linea of atenciones) {
-      const visita = mapa.get(linea.atencionId) ?? { atencionId: linea.atencionId, fecha: linea.horaInicio, lineas: [], fotos: linea.fotos }
+      const visita = mapa.get(linea.atencionId) ?? { atencionId: linea.atencionId, fecha: linea.horaInicio, lineas: [], fotos: linea.fotos, comentarios: linea.comentarios ?? [] }
       visita.lineas.push(linea)
       if (linea.horaInicio < visita.fecha) visita.fecha = linea.horaInicio
       mapa.set(linea.atencionId, visita)
@@ -174,6 +178,16 @@ function EvolucionCliente({ atenciones }: { atenciones: Atencion[] }) {
               </li>
             ))}
           </ul>
+          {visita.comentarios.length > 0 && (
+            <ul className="mt-2 space-y-1">
+              {visita.comentarios.map((comentario) => (
+                <li key={comentario.id} className="rounded-xl bg-slate-50 px-3 py-1.5 text-sm text-slate-700">
+                  <span className="whitespace-pre-wrap">{comentario.texto}</span>
+                  <span className="block text-[11px] text-slate-500">{comentario.usuario?.name ?? 'Usuario'} · {formatearFechaFoto(comentario.creadoAt)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
           {visita.fotos.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-2">
               {visita.fotos.map((foto) => (
@@ -192,6 +206,8 @@ function EvolucionCliente({ atenciones }: { atenciones: Atencion[] }) {
 
 function HistoricoAtencionesContent() {
   const searchParams = useSearchParams()
+  const { data: session } = useSession()
+  const verMontos = session?.user?.role !== 'ESTETICISTA'
 
   const [clientes, setClientes] = useState<Cliente[]>([])
   const [tratamientos, setTratamientos] = useState<Tratamiento[]>([])
@@ -464,7 +480,7 @@ function HistoricoAtencionesContent() {
                         <th className="py-2 pr-4">Fecha</th>
                         <th className="py-2 pr-4">Paciente</th>
                         <th className="py-2 pr-4">Tratamiento</th>
-                        <th className="py-2 pr-4">Costo</th>
+                        {verMontos && <th className="py-2 pr-4">Costo</th>}
                         <th className="py-2 pr-4">Esteticista</th>
                         <th className="py-2 pr-4">Estado</th>
                         <th className="py-2 pr-4 text-center">Fotos</th>
@@ -492,18 +508,18 @@ function HistoricoAtencionesContent() {
                           <td className="py-3 pr-4">{new Date(atencion.horaInicio).toLocaleString('es-PE')}</td>
                           <td className="py-3 pr-4 font-medium text-slate-900">{atencion.cliente.nombre}</td>
                           <td className="py-3 pr-4">{atencion.tratamiento.nombre}</td>
-                          <td className="py-3 pr-4">
+                          {verMontos && <td className="py-3 pr-4">
                             S/ {costoAtencion(atencion).toFixed(2)}
                             {precioFueModificado(atencion) && (
                               <span title={`Precio de catálogo: S/ ${atencion.precioCatalogo!.toFixed(2)}`} className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
                                 Modificado
                               </span>
                             )}
-                          </td>
+                          </td>}
                           <td className="py-3 pr-4">{atencion.esteticista.name}</td>
                           <td className="py-3 pr-4">
                             <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-900">{estadoLabels[atencion.estado]}</span>
-                            {atencion.factura && (
+                            {verMontos && atencion.factura && (
                               <span className="ml-2 rounded-full bg-sky-100 px-3 py-1 text-xs font-semibold text-sky-900">{etiquetaComprobante(atencion.factura)}</span>
                             )}
                           </td>
@@ -527,7 +543,7 @@ function HistoricoAtencionesContent() {
         )}
       </div>
 
-      {detalle && <DetalleAtencion atencion={detalle} onClose={() => setDetalle(null)} onFotosCambio={() => void buscar(page)} />}
+      {detalle && <DetalleAtencion atencion={detalle} onClose={() => setDetalle(null)} onFotosCambio={() => void buscar(page)} verMontos={verMontos} />}
     </div>
   )
 }

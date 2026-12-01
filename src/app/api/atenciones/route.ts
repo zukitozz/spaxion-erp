@@ -19,6 +19,7 @@ const include = {
       cliente: { select: { id: true, nombre: true } },
       cita: { select: { id: true, fecha: true } },
       fotos: { orderBy: { creadoAt: 'asc' as const } },
+      comentarios: { orderBy: { creadoAt: 'asc' as const }, include: { usuario: { select: { id: true, name: true } } } },
     },
   },
   tratamiento: { select: { id: true, nombre: true, duracionMin: true, precio: true } },
@@ -128,7 +129,19 @@ export async function GET(req: Request) {
     incluirComprobantes ? prisma.factura.count({ where: whereComprobantes }) : 0,
   ])
 
-  const itemsAtencion = (await Promise.all(atenciones.map(aplanar))).map((item) => ({ ...item, tipoRegistro: 'ATENCION' as const }))
+  const esEsteticista = session?.user?.role === 'ESTETICISTA'
+  // El esteticista no ve montos: ni el precio cobrado, ni el de catálogo, ni el comprobante asociado.
+  const ocultarMontos = <T extends { precio: number | null; precioCatalogo: number | null; tratamiento: { precio: number }; factura: unknown }>(item: T) => ({
+    ...item,
+    precio: null,
+    precioCatalogo: null,
+    factura: null,
+    tratamiento: { ...item.tratamiento, precio: null },
+  })
+  const itemsAtencion = (await Promise.all(atenciones.map(aplanar))).map((item) => ({
+    ...(esEsteticista ? ocultarMontos(item) : item),
+    tipoRegistro: 'ATENCION' as const,
+  }))
   if (!incluirComprobantes) return NextResponse.json({ items: itemsAtencion, total, page, pageSize })
 
   const itemsComprobante = comprobantes.map((factura) => ({

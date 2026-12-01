@@ -26,6 +26,7 @@ model User {
   paqueteSesiones        PaqueteSesion[]
   citasAsignadas         Cita[]                 @relation("CitaEsteticista")
   comisionesGasto        Gasto[]                @relation("GastoEsteticista")
+  comentariosAtencion    AtencionComentario[]
 }
 
 enum UserRole {
@@ -132,6 +133,7 @@ model Atencion {
 
   estadoLogs   CabinaEstadoLog[]
   fotos        AtencionFoto[]
+  comentarios  AtencionComentario[]
   productos    AtencionProducto[]
   tratamientos AtencionTratamiento[]
 
@@ -212,6 +214,19 @@ model AtencionFoto {
   key         String
   descripcion String?
   creadoAt    DateTime  @default(now())
+
+  @@index([atencionId])
+}
+
+// Comentarios de seguimiento de una visita (similar a las fotos): quedan en el histórico.
+model AtencionComentario {
+  id         String   @id @default(uuid())
+  atencion   Atencion @relation(fields: [atencionId], references: [id], onDelete: Cascade)
+  atencionId String
+  usuario    User?    @relation(fields: [usuarioId], references: [id])
+  usuarioId  String?
+  texto      String
+  creadoAt   DateTime @default(now())
 
   @@index([atencionId])
 }
