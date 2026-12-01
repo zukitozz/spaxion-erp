@@ -152,6 +152,10 @@ function FacturacionContent() {
   const [esteticistas, setEsteticistas] = useState<{ id: string; name: string }[]>([])
   const [facturas, setFacturas] = useState<Factura[]>([])
   const [pendientes, setPendientes] = useState<Pendiente[]>([])
+  // Líneas pendientes que NO se cobran en este comprobante (siguen pendientes para otra ocasión).
+  const [excluidos, setExcluidos] = useState<Record<string, boolean>>({})
+  const incluido = (id: string) => !excluidos[id]
+  const alternarIncluido = (id: string) => setExcluidos((prev) => ({ ...prev, [id]: !prev[id] }))
   const [empresa, setEmpresa] = useState<TicketEmpresaInfo>({ nombreEmpresa: 'Spaxión Centro Estético' })
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
@@ -201,18 +205,19 @@ function FacturacionContent() {
       pendientes.reduce(
         (sum, pendiente) =>
           sum +
-          pendiente.tratamientos.reduce((s, item) => s + precioTratamientoEfectivo(item), 0) +
-          pendiente.productos.reduce((s, item) => s + item.cantidad * precioProductoEfectivo(item), 0),
+          pendiente.tratamientos.reduce((s, item) => s + (excluidos[item.id] ? 0 : precioTratamientoEfectivo(item)), 0) +
+          pendiente.productos.reduce((s, item) => s + (excluidos[item.id] ? 0 : item.cantidad * precioProductoEfectivo(item)), 0),
         0,
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [pendientes, preciosTratamientoOverride, preciosProductoOverride],
+    [pendientes, excluidos, preciosTratamientoOverride, preciosProductoOverride],
   )
   const subtotalManual = useMemo(
     () => itemsValidos.reduce((sum, item) => sum + item.cantidad * item.precioUnit, 0),
     [itemsValidos],
   )
   const subtotal = subtotalPendientes + subtotalManual
+  const hayPendientesIncluidos = pendientes.some((p) => p.tratamientos.some((t) => incluido(t.id)) || p.productos.some((i) => incluido(i.id)))
   // Con pago combinado, el recargo se calcula sobre lo que se paga con tarjeta; los montos de los
   // métodos suman el subtotal y el recargo se cobra aparte con tarjeta.
   const montoTarjeta = form.pagoMixto
@@ -455,6 +460,7 @@ function FacturacionContent() {
   useEffect(() => {
     setPreciosTratamientoOverride({})
     setPreciosProductoOverride({})
+    setExcluidos({})
     if (!form.clienteId) {
       setPendientes([])
       return
@@ -581,7 +587,7 @@ function FacturacionContent() {
 
   const emitirComprobante = async () => {
     if (!form.clienteId) return
-    if (pendientes.length === 0 && itemsValidos.length === 0) return
+    if (!hayPendientesIncluidos && itemsValidos.length === 0) return
     if (submitting) return
     const aceptado = await confirmar({
       title: 'Registrar comprobante',
@@ -616,8 +622,8 @@ function FacturacionContent() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         clienteId: form.clienteId,
-        tratamientoLineIds: pendientes.flatMap((pendiente) => pendiente.tratamientos.map((t) => t.id)),
-        productoLineIds: pendientes.flatMap((pendiente) => pendiente.productos.map((p) => p.id)),
+        tratamientoLineIds: pendientes.flatMap((pendiente) => pendiente.tratamientos.filter((t) => incluido(t.id)).map((t) => t.id)),
+        productoLineIds: pendientes.flatMap((pendiente) => pendiente.productos.filter((p) => incluido(p.id)).map((p) => p.id)),
         preciosTratamiento,
         preciosProducto,
         tipo: form.tipo,
@@ -823,6 +829,7 @@ function FacturacionContent() {
               {pendientes.length > 0 && (
                 <div className="rounded-3xl border border-amber-200 bg-amber-50 p-4">
                   <p className="text-sm font-semibold text-amber-900">Pendientes de cobro de este cliente</p>
+                  <p className="text-xs text-amber-800">Desmarca lo que no se cobrará ahora; seguirá pendiente.</p>
                   <div className="mt-3 space-y-3">
                     {pendientes.map((pendiente) => (
                       <div key={pendiente.id} className="rounded-2xl bg-white p-3">
@@ -833,9 +840,11 @@ function FacturacionContent() {
                         {pendiente.tratamientos.map((item) => {
                           const precioEfectivo = precioTratamientoEfectivo(item)
                           return (
-                            <div key={item.id} className="mt-2 flex items-center justify-between gap-3 text-sm">
+                            <div key={item.id} className={`mt-2 flex items-center justify-between gap-3 text-sm ${incluido(item.id) ? '' : 'opacity-50'}`}>
                               <span className="flex items-center gap-2 font-medium text-slate-900">
+                                <input type="checkbox" checked={incluido(item.id)} onChange={() => alternarIncluido(item.id)} title="Incluir en este cobro" aria-label={`Cobrar ${item.nombre} ahora`} />
                                 {item.nombre}
+                                {!incluido(item.id) && <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-700">Sigue pendiente</span>}
                                 {precioFueModificado(precioEfectivo, item.precioCatalogo) && (
                                   <span title={`Precio de catálogo: S/ ${item.precioCatalogo.toFixed(2)}`} className="rounded-full bg-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
                                     Precio modificado
@@ -859,8 +868,9 @@ function FacturacionContent() {
                         {pendiente.productos.map((item) => {
                           const precioEfectivo = precioProductoEfectivo(item)
                           return (
-                            <div key={item.id} className="mt-2 flex items-center justify-between gap-3 text-xs text-slate-500">
+                            <div key={item.id} className={`mt-2 flex items-center justify-between gap-3 text-xs text-slate-500 ${incluido(item.id) ? '' : 'opacity-50'}`}>
                               <span className="flex items-center gap-2">
+                                <input type="checkbox" checked={incluido(item.id)} onChange={() => alternarIncluido(item.id)} title="Incluir en este cobro" aria-label={`Cobrar ${item.producto.nombre} ahora`} />
                                 {item.producto.nombre} × {item.cantidad}
                                 {precioFueModificado(precioEfectivo, item.precioCatalogo) && (
                                   <span title={`Precio de catálogo: S/ ${item.precioCatalogo.toFixed(2)}`} className="rounded-full bg-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
@@ -887,7 +897,7 @@ function FacturacionContent() {
                     ))}
                   </div>
                   <div className="mt-3 flex items-center justify-between text-sm font-semibold text-amber-900">
-                    <span>Total pendiente</span>
+                    <span>Total a cobrar de pendientes</span>
                     <span>S/ {subtotalPendientes.toFixed(2)}</span>
                   </div>
                 </div>
