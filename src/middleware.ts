@@ -4,7 +4,7 @@ import { authConfig } from '@/lib/auth.config'
 
 const { auth } = NextAuth(authConfig)
 
-const ESTETICISTA_ALLOWED = ['/bandeja']
+const ESTETICISTA_ALLOWED = ['/bandeja', '/historico/atenciones']
 const ADMIN_BLOCKED = ['/cabinas', '/usuarios', '/reportes/mensual', '/ajustes', '/inventario', '/productos', '/tratamientos', '/gastos', '/compras']
 
 function coincide(pathname: string, prefijos: string[]) {
