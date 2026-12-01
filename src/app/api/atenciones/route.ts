@@ -149,3 +149,115 @@ export async function GET(req: Request) {
 
   return NextResponse.json({ items: mezclados, total: total + totalComprobantes, page, pageSize })
 }
+
+export async function POST(req: Request) {
+  const guard = await requireApiAuth(['ADMIN', 'SUPERVISOR', 'ESTETICISTA'])
+  if (guard) return guard
+
+  const body = await req.json()
+  if (!body.clienteId || !body.tratamientoId || !body.esteticistaId) {
+    return NextResponse.json(
+      { error: 'clienteId, tratamientoId y esteticistaId son requeridos' },
+      { status: 400 }
+    )
+  }
+
+  const session = await auth()
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: 'Usuario requerido' }, { status: 401 })
+  }
+
+  const esteticista = await prisma.user.findUnique({ where: { id: body.esteticistaId } })
+  if (esteticista?.role !== 'ESTETICISTA') {
+    return NextResponse.json({ error: 'El usuario seleccionado no es un esteticista' }, { status: 400 })
+  }
+
+  const tratamiento = await prisma.tratamiento.findUnique({ where: { id: body.tratamientoId } })
+  if (!tratamiento) {
+    return NextResponse.json({ error: 'Tratamiento no encontrado' }, { status: 404 })
+  }
+
+  // Solo ADMIN/SUPERVISOR pueden acordar un precio distinto al del catálogo; la esteticista
+  // siempre asigna el tratamiento al precio de catálogo.
+  const puedeCambiarPrecio = session.user.role === 'ADMIN' || session.user.role === 'SUPERVISOR'
+  const precioBody = Number(body.precio)
+  const precio = puedeCambiarPrecio && Number.isFinite(precioBody) && precioBody >= 0 ? precioBody : tratamiento.precio
+
+  try {
+    const atencion = await prisma.$transaction(async (tx) => {
+      if (body.cabinaId) {
+        const cabina = await tx.cabina.findUnique({ where: { id: body.cabinaId } })
+        if (!cabina) throw new Error('CABINA_NO_ENCONTRADA')
+        if (cabina.estado !== 'DISPONIBLE') throw new Error('CABINA_NO_DISPONIBLE')
+      }
+
+      if (body.citaId) {
+        const cita = await tx.cita.findUnique({ where: { id: body.citaId } })
+        if (!cita || cita.registrado || !['PENDIENTE', 'CONFIRMADA'].includes(cita.estado)) {
+          throw new Error('CITA_NO_DISPONIBLE')
+        }
+        const configuracion = await tx.configuracion.upsert({ where: { id: 'default' }, update: {}, create: { id: 'default' } })
+        const limiteExpiracion = new Date(cita.fecha.getTime() + configuracion.horasExpiracionCita * 60 * 60 * 1000)
+        if (limiteExpiracion <= new Date()) {
+          await tx.cita.update({ where: { id: cita.id }, data: { estado: 'EXPIRADA' } })
+          throw new Error('CITA_EXPIRADA')
+        }
+      }
+
+      const nueva = await tx.atencion.create({
+        data: {
+          clienteId: body.clienteId,
+          cabinaId: body.cabinaId || null,
+          citaId: body.citaId || null,
+          notas: body.notas || null,
+          tratamientos: {
+            create: {
+              tratamientoId: body.tratamientoId,
+              esteticistaId: body.esteticistaId,
+              orden: 0,
+              precio,
+              precioCatalogo: tratamiento.precio,
+            },
+          },
+        },
+        include: {
+          cliente: { select: { id: true, nombre: true } },
+          cabina: { select: { id: true, nombre: true } },
+          tratamientos: {
+            include: {
+              tratamiento: { select: { id: true, nombre: true, diasProximoTratamiento: true } },
+              esteticista: { select: { id: true, name: true } },
+            },
+          },
+        },
+      })
+
+      if (body.cabinaId) {
+        await cambiarEstadoCabina(tx, {
+          cabinaId: body.cabinaId,
+          estadoNuevo: 'ATENCION',
+          usuarioId: session.user.id,
+          atencionId: nueva.id,
+        })
+      }
+
+      return nueva
+    })
+
+    return NextResponse.json(atencion, { status: 201 })
+  } catch (error) {
+    if (error instanceof Error && error.message === 'CABINA_NO_DISPONIBLE') {
+      return NextResponse.json({ error: 'La cabina no está disponible' }, { status: 409 })
+    }
+    if (error instanceof Error && error.message === 'CABINA_NO_ENCONTRADA') {
+      return NextResponse.json({ error: 'Cabina no encontrada' }, { status: 404 })
+    }
+    if (error instanceof Error && error.message === 'CITA_EXPIRADA') {
+      return NextResponse.json({ error: 'La cita ha expirado y ya no puede registrarse' }, { status: 409 })
+    }
+    if (error instanceof Error && error.message === 'CITA_NO_DISPONIBLE') {
+      return NextResponse.json({ error: 'La cita ya no está disponible' }, { status: 409 })
+    }
+    throw error
+  }
+}
