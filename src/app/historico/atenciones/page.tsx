@@ -16,7 +16,26 @@ function formatearFechaFoto(fecha: string) {
   return new Date(fecha).toLocaleString('es-PE', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
+interface FacturaResumen { id: string; tipo: 'BOLETA' | 'FACTURA' | 'NOTA_VENTA'; numeracionComprobante: string | null; total: number }
+
+const tipoComprobanteLabels: Record<FacturaResumen['tipo'], string> = { BOLETA: 'Boleta', FACTURA: 'Factura', NOTA_VENTA: 'Nota de venta' }
+
+// Comprobante que no pertenece a ninguna atención (p. ej. compra solo de productos).
+interface Comprobante extends FacturaResumen {
+  tipoRegistro: 'COMPROBANTE'
+  horaInicio: string
+  cliente: Cliente
+  metodoPago: string
+  items: { id: string; nombre: string; cantidad: number; total: number }[]
+}
+
+function etiquetaComprobante(f: FacturaResumen) {
+  return `${tipoComprobanteLabels[f.tipo]}${f.numeracionComprobante ? ` ${f.numeracionComprobante}` : ''}`
+}
+
 interface Atencion {
+  tipoRegistro?: 'ATENCION'
+  factura?: FacturaResumen | null
   id: string
   horaInicio: string
   horaFin: string | null
@@ -105,6 +124,9 @@ function DetalleAtencion({ atencion, onClose, onFotosCambio }: { atencion: Atenc
           <div><p className="text-xs uppercase tracking-[0.2em] text-slate-500">Duración</p><p className="text-sm text-slate-700">{calcularDuracion(atencion)}</p></div>
           <div><p className="text-xs uppercase tracking-[0.2em] text-slate-500">Cita</p><p className="text-sm text-slate-700">{atencion.cita ? new Date(atencion.cita.fecha).toLocaleString('es-PE') : 'Walk-in'}</p></div>
           <div><p className="text-xs uppercase tracking-[0.2em] text-slate-500">Estado</p><p className="text-sm text-slate-700">{estadoLabels[atencion.estado]}</p></div>
+          {atencion.factura && (
+            <div><p className="text-xs uppercase tracking-[0.2em] text-slate-500">Comprobante</p><p className="text-sm text-slate-700">{etiquetaComprobante(atencion.factura)} · S/ {atencion.factura.total.toFixed(2)}</p></div>
+          )}
         </div>
 
         {atencion.notas && (
@@ -175,7 +197,7 @@ function HistoricoAtencionesContent() {
   const [tratamientos, setTratamientos] = useState<Tratamiento[]>([])
   const [cabinas, setCabinas] = useState<Cabina[]>([])
   const [esteticistas, setEsteticistas] = useState<Esteticista[]>([])
-  const [atenciones, setAtenciones] = useState<Atencion[]>([])
+  const [registros, setRegistros] = useState<(Atencion | Comprobante)[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(15)
@@ -236,18 +258,19 @@ function HistoricoAtencionesContent() {
     setSinPermiso(false)
     const params = new URLSearchParams()
     Object.entries(filtros).forEach(([key, value]) => { if (value) params.set(key, value) })
+    params.set('incluirComprobantes', '1')
     params.set('page', String(pageToLoad))
     params.set('pageSize', String(pageSize))
     const response = await fetch(`/api/atenciones?${params.toString()}`)
     if (response.status === 403) {
       setSinPermiso(true)
-      setAtenciones([])
+      setRegistros([])
       setTotal(0)
       setLoading(false)
       return
     }
     const data = await response.json()
-    setAtenciones(Array.isArray(data.items) ? data.items : [])
+    setRegistros(Array.isArray(data.items) ? data.items : [])
     setTotal(typeof data.total === 'number' ? data.total : 0)
     setPage(pageToLoad)
     setLoading(false)
@@ -270,7 +293,7 @@ function HistoricoAtencionesContent() {
 
   useEffect(() => {
     if (vista === 'evolucion' && clienteSeleccionado) void cargarEvolucion()
-  }, [vista, filtros.clienteId, atenciones]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [vista, filtros.clienteId, registros]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!clienteSeleccionado) setVista('lista')
@@ -284,7 +307,7 @@ function HistoricoAtencionesContent() {
         <div className="card-surface">
           <p className="eyebrow">Histórico</p>
           <h1 className="mt-3 page-heading text-3xl">Histórico de Atenciones</h1>
-          <p className="mt-2 text-slate-600">Filtra por fecha, paciente y tratamiento. Pasa el cursor sobre la cámara para ver fotos y haz clic en una fila para el detalle.</p>
+          <p className="mt-2 text-slate-600">Filtra por fecha, paciente y tratamiento. Incluye las compras con comprobante que no pasaron por una atención. Pasa el cursor sobre la cámara para ver fotos y haz clic en una fila para el detalle.</p>
         </div>
 
         {sinPermiso ? (
@@ -431,8 +454,8 @@ function HistoricoAtencionesContent() {
                 cargandoEvolucion ? <p className="mt-5 text-sm text-slate-500">Cargando...</p> : <EvolucionCliente atenciones={evolucion} />
               ) : loading ? (
                 <p className="mt-5 text-sm text-slate-500">Cargando...</p>
-              ) : atenciones.length === 0 ? (
-                <p className="mt-5 text-sm text-slate-500">No se encontraron atenciones con estos filtros.</p>
+              ) : registros.length === 0 ? (
+                <p className="mt-5 text-sm text-slate-500">No se encontraron atenciones ni comprobantes con estos filtros.</p>
               ) : (
                 <>
                   <table className="mt-5 w-full min-w-[840px] border-collapse text-left text-sm">
@@ -448,7 +471,19 @@ function HistoricoAtencionesContent() {
                       </tr>
                     </thead>
                     <tbody>
-                      {atenciones.map((atencion) => (
+                      {registros.map((registro) => registro.tipoRegistro === 'COMPROBANTE' ? (
+                        <tr key={`c-${registro.id}`} className="border-b border-slate-100">
+                          <td className="py-3 pr-4">{new Date(registro.horaInicio).toLocaleString('es-PE')}</td>
+                          <td className="py-3 pr-4 font-medium text-slate-900">{registro.cliente.nombre}</td>
+                          <td className="py-3 pr-4">{registro.items.map((item) => `${item.cantidad} × ${item.nombre}`).join(', ') || '—'}</td>
+                          <td className="py-3 pr-4">S/ {registro.total.toFixed(2)}</td>
+                          <td className="py-3 pr-4 text-slate-400">—</td>
+                          <td className="py-3 pr-4">
+                            <span className="rounded-full bg-sky-100 px-3 py-1 text-xs font-semibold text-sky-900">{etiquetaComprobante(registro)}</span>
+                          </td>
+                          <td className="py-3 pr-4 text-center"><Camera size={18} className="mx-auto text-slate-300" aria-hidden /></td>
+                        </tr>
+                      ) : ((atencion) => (
                         <tr
                           key={atencion.id}
                           onClick={() => setDetalle(atencion)}
@@ -468,10 +503,13 @@ function HistoricoAtencionesContent() {
                           <td className="py-3 pr-4">{atencion.esteticista.name}</td>
                           <td className="py-3 pr-4">
                             <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-900">{estadoLabels[atencion.estado]}</span>
+                            {atencion.factura && (
+                              <span className="ml-2 rounded-full bg-sky-100 px-3 py-1 text-xs font-semibold text-sky-900">{etiquetaComprobante(atencion.factura)}</span>
+                            )}
                           </td>
                           <td className="py-3 pr-4 text-center"><FotosPreview fotos={atencion.fotos} /></td>
                         </tr>
-                      ))}
+                      ))(registro))}
                     </tbody>
                   </table>
 

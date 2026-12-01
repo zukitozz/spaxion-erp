@@ -37,7 +37,6 @@ export default function BandejaPage() {
 
   useEffect(() => { void load() }, [])
 
-  const esEsteticista = session?.user?.role === 'ESTETICISTA'
   const seleccionada = atenciones.find((atencion) => atencion.id === seleccionadaId) ?? null
 
   return (
@@ -46,7 +45,7 @@ export default function BandejaPage() {
         <div className="card-surface">
           <p className="eyebrow">Bandeja de Atención</p>
           <h1 className="mt-3 page-heading text-3xl">
-            {esEsteticista ? 'Mis atenciones en curso' : 'Atenciones en curso'}
+            Atenciones en curso
           </h1>
           <p className="mt-2 text-slate-600">Gestiona los tratamientos de cada visita y registra fotos de seguimiento.</p>
         </div>

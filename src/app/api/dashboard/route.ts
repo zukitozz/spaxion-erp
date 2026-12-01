@@ -20,7 +20,7 @@ export async function GET() {
 
   const [citas, atencionesEnCurso, facturas, pendientes, productos] = await Promise.all([
     prisma.cita.findMany({ where: { fecha: { gte: start, lte: end } }, include: { cliente: true }, orderBy: { fecha: 'asc' } }),
-    listarAtencionesEnCurso(session.user.role, session.user.id),
+    listarAtencionesEnCurso(),
     prisma.factura.aggregate({ where: { creadoAt: { gte: start, lte: end }, activo: true }, _sum: { total: true } }),
     prisma.factura.aggregate({ where: { creadoAt: { gte: start, lte: end }, estado: 'PENDIENTE', activo: true }, _sum: { total: true } }),
     prisma.producto.count({ where: { stock: { lte: 5 } } }),

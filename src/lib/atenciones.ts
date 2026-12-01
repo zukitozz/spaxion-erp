@@ -27,12 +27,16 @@ const lineaVisible: Prisma.AtencionTratamientoWhereInput = {
   OR: [{ estado: { in: [...LINEAS_ABIERTAS] } }, { estado: 'FINALIZADA', facturaId: null }],
 }
 
-export async function listarAtencionesEnCurso(role: string, userId: string) {
-  const where: Prisma.AtencionWhereInput = {
-    tratamientos: { some: role === 'ESTETICISTA' ? { AND: [lineaVisible, { esteticistaId: userId }] } : lineaVisible },
-  }
+export async function listarAtencionesEnCurso() {
+  const where: Prisma.AtencionWhereInput = { tratamientos: { some: lineaVisible } }
 
   return prisma.atencion.findMany({ where, include: atencionEnCursoInclude, orderBy: { horaInicio: 'asc' } })
+}
+
+/** El cliente tiene alguna atención en curso (misma regla de visibilidad que la bandeja). */
+export async function clienteTieneAtencionEnCurso(clienteId: string) {
+  const total = await prisma.atencion.count({ where: { clienteId, tratamientos: { some: lineaVisible } } })
+  return total > 0
 }
 
 /**
