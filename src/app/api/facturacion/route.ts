@@ -177,7 +177,24 @@ export async function POST(req: Request) {
   // No se manejan descuentos: el total es la suma directa de los items ya al precio acordado
   // (de catálogo o modificado). Cualquier ajuste de monto se hace cambiando el precio base del
   // item correspondiente, nunca restando un descuento aparte.
-  const total = round2(items.reduce((sum: number, item: { total: number }) => sum + item.total, 0))
+  const subtotal = round2(items.reduce((sum: number, item: { total: number }) => sum + item.total, 0))
+
+  // Recargo opcional por pagar con tarjeta (p. ej. 5%): se cobra de más, va como ítem aparte y se
+  // suma a lo cobrado con tarjeta. Los montos de un pago combinado suman el subtotal, sin el recargo.
+  const recargo = body.recargo == null || body.recargo === '' ? 0 : round2(Number(body.recargo))
+  if (!Number.isFinite(recargo) || recargo < 0) {
+    return NextResponse.json({ error: 'recargo inválido' }, { status: 400 })
+  }
+  const pagaConTarjeta = Array.isArray(body.pagos) && body.pagos.length > 0
+    ? body.pagos.some((p: any) => p?.metodo === 'TARJETA' && Number(p?.monto) > 0)
+    : body.metodoPago === 'TARJETA'
+  if (recargo > 0 && !pagaConTarjeta) {
+    return NextResponse.json({ error: 'El recargo solo aplica a pagos con tarjeta' }, { status: 400 })
+  }
+  if (recargo > 0) {
+    items.push({ productoId: null, nombre: 'Recargo por pago con tarjeta', cantidad: 1, precioUnit: recargo, total: recargo, precioCatalogo: null })
+  }
+  const total = round2(subtotal + recargo)
 
   const session = await auth()
   if (!session?.user?.id) {
@@ -197,10 +214,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: `No hay serie configurada para el tipo de documento ${tipoDocumento}` }, { status: 400 })
   }
 
-  const columnasPago = resolverPagosFactura(total, body.metodoPago, body.pagos)
+  const columnasPago = resolverPagosFactura(subtotal, body.metodoPago, body.pagos)
   if ('error' in columnasPago) {
     return NextResponse.json({ error: columnasPago.error }, { status: 400 })
   }
+  if (recargo > 0) columnasPago.pagoTarjeta = round2((columnasPago.pagoTarjeta ?? 0) + recargo)
 
   let factura
   try {
@@ -232,6 +250,7 @@ export async function POST(req: Request) {
         cliente: { connect: { id: body.clienteId } },
         tipo: tipo as 'BOLETA' | 'FACTURA' | 'NOTA_VENTA',
         total,
+        recargo,
         metodoPago: columnasPago.metodoPago as 'EFECTIVO' | 'TARJETA' | 'YAPE' | 'PLIN' | 'TRANSFERENCIA' | 'DEPOSITO' | 'MIXTO',
         estado: body.estado || 'PAGADO',
         items: {
