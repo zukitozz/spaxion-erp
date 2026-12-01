@@ -21,6 +21,7 @@ const nunito = Nunito({
 export const metadata: Metadata = {
   title: 'Spaxión ERP',
   description: 'Sistema ERP/POS para centro estético Spaxión',
+  icons: { icon: '/logo-spaxion.jpg', shortcut: '/logo-spaxion.jpg', apple: '/logo-spaxion.jpg' },
 }
 
 export default function RootLayout({ children }: { readonly children: React.ReactNode }) {

@@ -3,6 +3,7 @@
 import { Suspense, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { signIn } from 'next-auth/react'
+import { Spinner } from '@/components/Spinner'
 import { BrandLogo } from '@/components/BrandLogo'
 
 function destinoSeguro(callbackUrl: string | null) {
@@ -14,26 +15,36 @@ function LoginForm() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [cargando, setCargando] = useState(false)
   const router = useRouter()
   const searchParams = useSearchParams()
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (cargando) return
     setError(null)
+    setCargando(true)
 
-    const result = await signIn('credentials', {
-      redirect: false,
-      email,
-      password,
-    })
+    try {
+      const result = await signIn('credentials', {
+        redirect: false,
+        email,
+        password,
+      })
 
-    if (result?.error) {
-      setError('Correo o contraseña inválidos')
-      return
+      if (result?.error) {
+        setError('Correo o contraseña inválidos')
+        setCargando(false)
+        return
+      }
+
+      // Se mantiene el spinner hasta que la navegación termine.
+      router.push(destinoSeguro(searchParams.get('callbackUrl')))
+      router.refresh()
+    } catch {
+      setError('No se pudo iniciar sesión. Intenta nuevamente.')
+      setCargando(false)
     }
-
-    router.push(destinoSeguro(searchParams.get('callbackUrl')))
-    router.refresh()
   }
 
   return (
@@ -91,7 +102,10 @@ function LoginForm() {
 
             {error && <p className="text-sm text-red-600">{error}</p>}
 
-            <button type="submit" className="btn-brand w-full">Entrar</button>
+            <button type="submit" disabled={cargando} className="btn-brand flex w-full items-center justify-center gap-2 disabled:opacity-60">
+              {cargando && <Spinner />}
+              {cargando ? 'Ingresando...' : 'Entrar'}
+            </button>
           </form>
 
           <p className="mt-8 text-center text-xs text-slate-400">Acceso exclusivo para el equipo Spaxión</p>

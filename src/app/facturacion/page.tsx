@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, Suspense, useEffect, useMemo, useState } from 'react'
+import { Fragment, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ClienteHistorialLink } from '@/components/ClienteHistorialLink'
 import { Spinner } from '@/components/Spinner'
@@ -550,7 +550,20 @@ function FacturacionContent() {
     setPreciosProductoOverride({})
   }
 
+  // Bloqueo síncrono contra doble clic: `submitting` solo se activa tras confirmar, y el estado de React no es inmediato.
+  const emitiendoRef = useRef(false)
   const handleSubmit = async () => {
+    if (emitiendoRef.current) return
+    emitiendoRef.current = true
+    try {
+      await emitirComprobante()
+    } finally {
+      emitiendoRef.current = false
+      setSubmitting(false)
+    }
+  }
+
+  const emitirComprobante = async () => {
     if (!form.clienteId) return
     if (pendientes.length === 0 && itemsValidos.length === 0) return
     if (submitting) return
