@@ -39,7 +39,7 @@ const PAGE_SIZE_DEFAULT = 15
 const PAGE_SIZE_MAX = 100
 
 export async function GET(req: Request) {
-  const guard = await requireApiAuth(['ADMIN', 'SUPERVISOR'])
+  const guard = await requireApiAuth(['ADMIN', 'SUPERVISOR', 'ESTETICISTA'])
   if (guard) return guard
 
   const url = new URL(req.url)

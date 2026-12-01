@@ -50,7 +50,7 @@ const navigation: { href: string; label: string; icon: typeof LayoutDashboard; r
   { href: '/facturacion', label: 'Facturación', icon: Receipt, roles: STAFF },
   { href: '/paquetes', label: 'Paquetes', icon: Package, roles: STAFF },
   { href: '/reportes', label: 'Reportes', icon: BarChart3, roles: STAFF, roleLabels: { ADMIN: 'Cierre de turno' } },
-  { href: '/historico/atenciones', label: 'Histórico de Atenciones', icon: History, roles: ['ADMIN', 'SUPERVISOR'] },
+  { href: '/historico/atenciones', label: 'Histórico de Atenciones', icon: History, roles: ['ADMIN', 'SUPERVISOR', 'ESTETICISTA'] },
   { href: '/usuarios', label: 'Usuarios', icon: UserCog, roles: ['SUPERVISOR'] },
   { href: '/ajustes', label: 'Ajustes', icon: Settings, roles: ['SUPERVISOR'] },
 ]
