@@ -217,6 +217,17 @@ export async function POST(req: Request) {
         }
       }
 
+      // Anti-duplicado: misma visita (cliente + tratamiento) creada hace instantes = doble envío.
+      const duplicada = await tx.atencion.findFirst({
+        where: {
+          clienteId: body.clienteId,
+          createdAt: { gte: new Date(Date.now() - 15_000) },
+          tratamientos: { some: { tratamientoId: body.tratamientoId, estado: { in: ['PENDIENTE', 'EN_CURSO'] } } },
+        },
+        select: { id: true },
+      })
+      if (duplicada) throw new Error('ATENCION_DUPLICADA')
+
       const nueva = await tx.atencion.create({
         data: {
           clienteId: body.clienteId,
@@ -261,6 +272,9 @@ export async function POST(req: Request) {
   } catch (error) {
     if (error instanceof Error && error.message === 'CABINA_NO_DISPONIBLE') {
       return NextResponse.json({ error: 'La cabina no está disponible' }, { status: 409 })
+    }
+    if (error instanceof Error && error.message === 'ATENCION_DUPLICADA') {
+      return NextResponse.json({ error: 'Esta atención ya fue registrada hace un momento' }, { status: 409 })
     }
     if (error instanceof Error && error.message === 'CABINA_NO_ENCONTRADA') {
       return NextResponse.json({ error: 'Cabina no encontrada' }, { status: 404 })
