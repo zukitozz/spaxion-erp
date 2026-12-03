@@ -705,7 +705,7 @@ export function AtencionEnCursoPanel({ atencion, cabinaId, onClose, onChanged }:
         <button type="button" disabled={saving} onClick={() => void irAFacturacion()} className="btn-brand flex-1 disabled:opacity-60">
           {atencion.tratamientos.some((t) => t.estado === 'EN_CURSO') ? 'Finalizar e ir a facturación' : 'Ir a facturación'}
         </button>
-        {(rol === 'ADMIN' || rol === 'SUPERVISOR') && (
+        {rol === 'SUPERVISOR' && (
           <button type="button" disabled={saving} onClick={() => void cancelarAtencionCompleta()} className="flex-1 rounded-xl border border-rose-200 px-5 py-2.5 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 disabled:opacity-60">Cancelar visita</button>
         )}
       </div>

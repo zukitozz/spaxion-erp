@@ -158,7 +158,7 @@ function FacturacionContent() {
   const [excluidos, setExcluidos] = useState<Record<string, boolean>>({})
   const incluido = (id: string) => !excluidos[id]
   const { data: sessionData } = useSession()
-  const puedeCancelarAtencion = sessionData?.user?.role === 'ADMIN' || sessionData?.user?.role === 'SUPERVISOR'
+  const puedeCancelarAtencion = sessionData?.user?.role === 'SUPERVISOR'
   const cancelarAtencionEnCurso = async (atencionId: string) => {
     if (!(await confirmar({ title: 'Cancelar atención', mensaje: 'Se cancelarán los tratamientos en curso de esta visita. ¿Continuar?' }))) return
     const res = await fetch(`/api/atenciones/${atencionId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accion: 'cancelar' }) })

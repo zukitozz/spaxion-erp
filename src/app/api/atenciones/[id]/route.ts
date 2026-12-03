@@ -7,7 +7,7 @@ import { cerrarSesionSiCorresponde } from '@/lib/atenciones'
 export const dynamic = 'force-dynamic'
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
-  const guard = await requireApiAuth(['ADMIN', 'SUPERVISOR'])
+  const guard = await requireApiAuth(['SUPERVISOR'])
   if (guard) return guard
 
   const body = await req.json()
