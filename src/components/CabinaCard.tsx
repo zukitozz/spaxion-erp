@@ -54,7 +54,7 @@ export function CabinaCard({ nombre, estado, atencionActual, onClick }: CabinaCa
             {linea ? <> · {linea.tratamiento.nombre}</> : null}
           </p>
           {linea && <p className="text-slate-500">Esteticista: {linea.esteticista.name}</p>}
-          <p className="text-slate-500">Desde {new Date(atencionActual.horaInicio).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })}</p>
+          <p className="text-slate-500">Desde {new Date(atencionActual.horaInicio).toLocaleString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</p>
         </div>
       )}
     </div>

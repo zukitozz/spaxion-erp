@@ -69,7 +69,7 @@ const estadoStyles: Record<LineaEstado, string> = {
 
 function formatearHora(fecha: string | null) {
   if (!fecha) return '—'
-  return new Date(fecha).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })
+  return new Date(fecha).toLocaleString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
 function calcularDuracion(linea: LineaTratamiento) {
@@ -503,7 +503,7 @@ export function AtencionEnCursoPanel({ atencion, cabinaId, onClose, onChanged }:
             nombre={atencion.cliente.nombre}
             className="text-lg font-bold text-[#173d36] underline decoration-dotted underline-offset-2 hover:text-emerald-700"
           />
-          <p className="text-sm text-slate-500">Visita iniciada a las {formatearHora(atencion.horaInicio)}</p>
+          <p className="text-sm text-slate-500">Visita iniciada el {formatearHora(atencion.horaInicio)}</p>
         </div>
         <ClienteHistorialLink clienteId={atencion.cliente.id} nombre="Ver historial" className="text-xs font-semibold text-emerald-700 underline decoration-dotted underline-offset-2 hover:text-emerald-900" />
       </div>

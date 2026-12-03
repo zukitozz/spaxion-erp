@@ -9,6 +9,7 @@ import { CODIGO_SUNAT_TIPO_COMPROBANTE, TIPO_DOCUMENTO_CORRELATIVO } from '@/lib
 import { hoyPeru, rangoDiaPeru } from '@/lib/fechas'
 import { resolverPagosFactura } from '@/lib/pagos'
 import { parseComision, registrarGastoComision } from '@/lib/comisiones'
+import { cerrarSesionSiCorresponde } from '@/lib/atenciones'
 
 export const dynamic = 'force-dynamic'
 
@@ -64,7 +65,7 @@ export async function POST(req: Request) {
 
   const lineasTratamiento = tratamientoLineIds.length > 0
     ? await prisma.atencionTratamiento.findMany({
-        where: { id: { in: tratamientoLineIds }, atencion: { clienteId: body.clienteId }, estado: 'FINALIZADA', facturaId: null },
+        where: { id: { in: tratamientoLineIds }, atencion: { clienteId: body.clienteId }, estado: { in: ['FINALIZADA', 'EN_CURSO'] }, facturaId: null },
         include: { tratamiento: { select: { nombre: true, precio: true } } },
       })
     : []
@@ -283,6 +284,15 @@ export async function POST(req: Request) {
       await registrarGastoComision(tx, { ...comision, usuarioId: session.user.id })
     }
 
+    // Las líneas que seguían en curso se finalizan al cobrarlas (y se cierra la visita si ya no queda nada abierto).
+    const lineasEnCurso = lineasTratamiento.filter((linea) => linea.estado === 'EN_CURSO')
+    if (lineasEnCurso.length > 0) {
+      await tx.atencionTratamiento.updateMany({
+        where: { id: { in: lineasEnCurso.map((linea) => linea.id) }, estado: 'EN_CURSO' },
+        data: { estado: 'FINALIZADA', horaFin: new Date() },
+      })
+    }
+
     if (lineasTratamiento.length > 0) {
       await tx.atencionTratamiento.updateMany({
         where: { id: { in: lineasTratamiento.map((linea) => linea.id) } },
@@ -294,6 +304,10 @@ export async function POST(req: Request) {
         where: { id: { in: lineasProducto.map((linea) => linea.id) } },
         data: { facturaId: creada.id },
       })
+    }
+
+    for (const atencionId of Array.from(new Set(lineasEnCurso.map((linea) => linea.atencionId)))) {
+      await cerrarSesionSiCorresponde(tx, atencionId, session.user.id)
     }
 
     return creada

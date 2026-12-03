@@ -12,14 +12,14 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
     where: {
       clienteId: params.id,
       OR: [
-        { tratamientos: { some: { estado: 'FINALIZADA', facturaId: null } } },
+        { tratamientos: { some: { OR: [{ estado: 'FINALIZADA', facturaId: null }, { estado: 'EN_CURSO' }] } } },
         { productos: { some: { facturaId: null } } },
       ],
     },
     include: {
       cabina: { select: { id: true, nombre: true } },
       tratamientos: {
-        where: { estado: 'FINALIZADA', facturaId: null },
+        where: { OR: [{ estado: 'FINALIZADA', facturaId: null }, { estado: 'EN_CURSO' }] },
         include: { tratamiento: { select: { id: true, nombre: true, precio: true } } },
         orderBy: { orden: 'asc' },
       },
@@ -42,6 +42,8 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
       // Precio acordado al asignar el tratamiento (si no se cambió, es el mismo del catálogo).
       precio: linea.precio ?? linea.tratamiento.precio,
       precioCatalogo: linea.tratamiento.precio,
+      // Línea aún en curso: se ofrece como opcional y se finaliza al emitir el comprobante.
+      enCurso: linea.estado === 'EN_CURSO',
     })),
     productos: atencion.productos.map((item) => ({
       id: item.id,
