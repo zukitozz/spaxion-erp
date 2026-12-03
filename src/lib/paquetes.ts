@@ -21,6 +21,27 @@ export function calcularSaldo(precioTotal: number, abonosActivos: { total: numbe
   return { pagado, saldo: round2(precioTotal - pagado) }
 }
 
+/**
+ * Valida que un paquete se pueda asociar a una nueva sesión de tratamiento: del mismo cliente y
+ * tratamiento, activo y con sesiones disponibles (contando las sesiones ya registradas y las
+ * líneas asociadas aún abiertas, para no sobrepasar el total).
+ */
+export async function validarPaqueteParaSesion(params: { paqueteId: string; clienteId: string; tratamientoId: string }) {
+  const paquete = await prisma.paquete.findUnique({
+    where: { id: params.paqueteId },
+    include: {
+      sesiones: { select: { id: true } },
+      atencionTratamientos: { where: { estado: { in: ['PENDIENTE', 'EN_CURSO'] } }, select: { id: true } },
+    },
+  })
+  if (!paquete || !paquete.activo || paquete.clienteId !== params.clienteId) throw new PaqueteError('Paquete no disponible para este cliente')
+  if (paquete.tratamientoId !== params.tratamientoId) throw new PaqueteError('El paquete no corresponde a este tratamiento')
+  if (paquete.sesiones.length + paquete.atencionTratamientos.length >= paquete.sesionesTotal) {
+    throw new PaqueteError('El paquete ya no tiene sesiones disponibles')
+  }
+  return paquete
+}
+
 export async function registrarSesion(params: { paqueteId: string; fecha?: string; notas?: string; usuarioId: string }) {
   const paquete = await prisma.paquete.findUnique({
     where: { id: params.paqueteId },

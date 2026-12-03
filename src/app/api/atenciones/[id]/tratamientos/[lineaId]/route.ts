@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { requireApiAuth } from '@/lib/api-auth'
 import { auth } from '@/lib/auth'
 import { cerrarSesionSiCorresponde } from '@/lib/atenciones'
+import { registrarSesion } from '@/lib/paquetes'
 
 export const dynamic = 'force-dynamic'
 
@@ -63,6 +64,13 @@ export async function PATCH(req: Request, { params }: { params: { id: string; li
 
     return resultado
   })
+
+  // Línea que consume una sesión de un paquete: al finalizarla se anota la sesión en el paquete.
+  if (body.accion === 'finalizar' && linea.paqueteId) {
+    await registrarSesion({ paqueteId: linea.paqueteId, usuarioId: session.user.id, notas: 'Registrada al finalizar la atención' }).catch((error) => {
+      console.error('No se pudo registrar la sesión del paquete', error)
+    })
+  }
 
   return NextResponse.json(actualizada)
 }

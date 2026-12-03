@@ -253,6 +253,29 @@ export default function PaquetesPage() {
     await loadData()
   }
 
+  const handleEliminarPaquete = async (paquete: Paquete) => {
+    const aceptado = await confirmar({
+      title: 'Eliminar paquete',
+      mensaje: 'El paquete dejará de aparecer en la lista y sus abonos se anularán (los que ya están en un cierre de turno se conservan). Esta acción no se puede deshacer.',
+      detalle: [`${paquete.cliente.nombre} · ${paquete.nombre}`, `Pagado: S/ ${paquete.pagado.toFixed(2)} de S/ ${paquete.precioTotal.toFixed(2)}`],
+      textoConfirmar: 'Eliminar paquete',
+    })
+    if (!aceptado) return
+
+    setEnviando(true)
+    const response = await fetch(`/api/paquetes/${paquete.id}`, { method: 'DELETE' })
+    const data = await response.json().catch(() => null)
+    setEnviando(false)
+
+    if (!response.ok) {
+      toast.error(data?.error || 'No se pudo eliminar el paquete')
+      return
+    }
+    toast.success('Paquete eliminado')
+    cerrarDetalle()
+    await loadData()
+  }
+
   const handleEliminarAbono = async (paqueteId: string, abono: Abono) => {
     const aceptado = await confirmar({
       title: 'Eliminar abono',
@@ -666,6 +689,14 @@ export default function PaquetesPage() {
                 </div>
               )}
             </div>
+
+            {esGerente && paqueteAbierto.estado === 'ABIERTO' && (
+              <div className="mt-6 border-t border-slate-100 pt-4">
+                <button type="button" disabled={enviando} onClick={() => void handleEliminarPaquete(paqueteAbierto)} className="rounded-xl border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 disabled:opacity-60">
+                  Eliminar paquete
+                </button>
+              </div>
+            )}
 
             {/* Cierre */}
             {paqueteAbierto.estado === 'ABIERTO' && paqueteAbierto.saldo <= 0.01 && puedeEmitirComprobante && (

@@ -12,14 +12,14 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
     where: {
       clienteId: params.id,
       OR: [
-        { tratamientos: { some: { OR: [{ estado: 'FINALIZADA', facturaId: null }, { estado: 'EN_CURSO' }] } } },
+        { tratamientos: { some: { OR: [{ estado: 'FINALIZADA', facturaId: null, paqueteId: null }, { estado: 'EN_CURSO', paqueteId: null }] } } },
         { productos: { some: { facturaId: null } } },
       ],
     },
     include: {
       cabina: { select: { id: true, nombre: true } },
       tratamientos: {
-        where: { OR: [{ estado: 'FINALIZADA', facturaId: null }, { estado: 'EN_CURSO' }] },
+        where: { OR: [{ estado: 'FINALIZADA', facturaId: null, paqueteId: null }, { estado: 'EN_CURSO', paqueteId: null }] },
         include: { tratamiento: { select: { id: true, nombre: true, precio: true } } },
         orderBy: { orden: 'asc' },
       },

@@ -59,22 +59,22 @@ model Cliente {
 }
 
 model Cita {
-  id            String     @id @default(uuid())
-  cliente       Cliente?   @relation(fields: [clienteId], references: [id])
-  clienteId     String?
-  fecha         DateTime
-  tratamiento   String
-  duracionMin   Int?
-  descripcion   String?
+  id             String     @id @default(uuid())
+  cliente        Cliente?   @relation(fields: [clienteId], references: [id])
+  clienteId      String?
+  fecha          DateTime
+  tratamiento    String
+  duracionMin    Int?
+  descripcion    String?
   montoPrepagado Float?
-  esteticista   User?      @relation("CitaEsteticista", fields: [esteticistaId], references: [id])
-  esteticistaId String?
-  estado        CitaEstado @default(PENDIENTE)
-  registrado    Boolean    @default(false)
-  origen        CitaOrigen @default(APP)
-  googleEventId String?    @unique
-  createdAt     DateTime   @default(now())
-  atenciones    Atencion[]
+  esteticista    User?      @relation("CitaEsteticista", fields: [esteticistaId], references: [id])
+  esteticistaId  String?
+  estado         CitaEstado @default(PENDIENTE)
+  registrado     Boolean    @default(false)
+  origen         CitaOrigen @default(APP)
+  googleEventId  String?    @unique
+  createdAt      DateTime   @default(now())
+  atenciones     Atencion[]
 
   @@index([esteticistaId])
 }
@@ -171,6 +171,11 @@ model AtencionTratamiento {
   factura   Factura? @relation(fields: [facturaId], references: [id])
   facturaId String?
 
+  // Sesión de un Paquete ya pagado: se cobra vía el paquete, no por Facturación.
+  paquete   Paquete? @relation(fields: [paqueteId], references: [id])
+  paqueteId String?
+
+  @@index([paqueteId])
   @@index([atencionId])
   @@index([tratamientoId])
   @@index([esteticistaId])
@@ -178,20 +183,20 @@ model AtencionTratamiento {
 }
 
 model AtencionProducto {
-  id             String   @id @default(uuid())
-  atencion       Atencion @relation(fields: [atencionId], references: [id], onDelete: Cascade)
-  atencionId     String
-  producto       Producto @relation(fields: [productoId], references: [id])
-  productoId     String
-  cantidad       Int      @default(1)
-  precioUnit     Float
+  id                    String   @id @default(uuid())
+  atencion              Atencion @relation(fields: [atencionId], references: [id], onDelete: Cascade)
+  atencionId            String
+  producto              Producto @relation(fields: [productoId], references: [id])
+  productoId            String
+  cantidad              Int      @default(1)
+  precioUnit            Float
   // Precio del catálogo (Producto.precioVenta) en el momento en que se agregó, para poder
   // evidenciar si precioUnit fue modificado respecto al catálogo.
-  precioCatalogo Float?
+  precioCatalogo        Float?
   // Comisión pagada al momento a la esteticista que vendió el producto (también queda como Gasto).
-  comision       Float?
+  comision              Float?
   comisionEsteticistaId String?
-  creadoAt       DateTime @default(now())
+  creadoAt              DateTime @default(now())
 
   factura   Factura? @relation(fields: [facturaId], references: [id])
   facturaId String?
@@ -372,7 +377,7 @@ model Factura {
   cuentaParaCierre   Boolean   @default(true)
   // Recargo cobrado de más (p.ej. 5% por pagar con tarjeta) incluido en `total`; no reduce el saldo del paquete.
   recargo            Float     @default(0)
-  paquete           Paquete?  @relation(fields: [paqueteId], references: [id])
+  paquete            Paquete?  @relation(fields: [paqueteId], references: [id])
   paqueteId          String?
   // Solo se usa en las notas de venta absorbidas por el comprobante final del paquete:
   // apunta a la Factura (BOLETA/FACTURA) que las consolidó, para no duplicar su monto en reportes.
@@ -408,22 +413,23 @@ enum PaqueteEstado {
 // Factura tipo NOTA_VENTA vinculada (paqueteId); al completar el pago se emite un
 // comprobante final (BOLETA/FACTURA) que consolida los abonos seleccionados.
 model Paquete {
-  id            String        @id @default(uuid())
-  cliente       Cliente       @relation(fields: [clienteId], references: [id])
-  clienteId     String
-  tratamiento   Tratamiento?  @relation(fields: [tratamientoId], references: [id])
-  tratamientoId String?
-  nombre        String
-  sesionesTotal Int
-  precioTotal   Float
-  estado        PaqueteEstado @default(ABIERTO)
-  activo        Boolean       @default(true)
-  usuario       User?         @relation(fields: [usuarioId], references: [id])
-  usuarioId     String?
-  creadoAt      DateTime      @default(now())
-  cerradoAt     DateTime?
-  facturas      Factura[]
-  sesiones      PaqueteSesion[]
+  id                   String                @id @default(uuid())
+  cliente              Cliente               @relation(fields: [clienteId], references: [id])
+  clienteId            String
+  tratamiento          Tratamiento?          @relation(fields: [tratamientoId], references: [id])
+  tratamientoId        String?
+  nombre               String
+  sesionesTotal        Int
+  precioTotal          Float
+  estado               PaqueteEstado         @default(ABIERTO)
+  activo               Boolean               @default(true)
+  usuario              User?                 @relation(fields: [usuarioId], references: [id])
+  usuarioId            String?
+  creadoAt             DateTime              @default(now())
+  cerradoAt            DateTime?
+  facturas             Factura[]
+  sesiones             PaqueteSesion[]
+  atencionTratamientos AtencionTratamiento[]
 
   @@index([clienteId])
 }
@@ -519,7 +525,7 @@ model Serie {
 // Gasto/compra registrado por el gerente (solo rol SUPERVISOR), usado para el reporte mensual
 // de ingresos vs. gastos.
 model Gasto {
-  id                String   @id @default(uuid())
+  id                String       @id @default(uuid())
   concepto          String
   categoria         String?
   monto             Float
@@ -527,10 +533,10 @@ model Gasto {
   proveedor         String?
   numeroComprobante String?
   notas             String?
-  usuario           User?    @relation(fields: [usuarioId], references: [id])
+  usuario           User?        @relation(fields: [usuarioId], references: [id])
   usuarioId         String?
-  activo            Boolean  @default(true)
-  creadoAt          DateTime @default(now())
+  activo            Boolean      @default(true)
+  creadoAt          DateTime     @default(now())
   // Comisión pagada a una esteticista (categoria "Comisiones"); se asigna al próximo cierre.
   esteticista       User?        @relation("GastoEsteticista", fields: [esteticistaId], references: [id])
   esteticistaId     String?

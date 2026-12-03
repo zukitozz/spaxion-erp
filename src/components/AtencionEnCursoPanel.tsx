@@ -15,6 +15,7 @@ interface Cliente { id: string; nombre: string }
 interface Tratamiento { id: string; nombre: string; precio: number; activo: boolean; diasProximoTratamiento?: number | null }
 interface Esteticista { id: string; name: string }
 interface CitaPendiente { id: string; fecha: string; tratamiento: string; estado: string; registrado: boolean; cliente: Cliente | null }
+interface PaqueteUsable { id: string; tratamientoId: string | null; nombre: string; sesionesTotal: number; sesionesUsadas: number }
 interface Configuracion { horasExpiracionCita: number }
 interface Producto { id: string; nombre: string; precioVenta: number; stock: number }
 interface AtencionProductoItem { id: string; cantidad: number; precioUnit: number; precioCatalogo: number | null; producto: { id: string; nombre: string } }
@@ -28,6 +29,7 @@ interface LineaTratamiento {
   precio: number | null
   precioCatalogo: number | null
   facturaId?: string | null
+  paqueteId?: string | null
   tratamiento: { id: string; nombre: string; diasProximoTratamiento?: number | null }
   esteticista: { id: string; name: string }
 }
@@ -121,6 +123,39 @@ export function AtencionEnCursoPanel({ atencion, cabinaId, onClose, onChanged }:
     [nuevoItemValue]
   )
 
+  // Paquetes del cliente con sesiones disponibles para el tratamiento elegido (creación o agregar a la visita).
+  const [paquetesUsables, setPaquetesUsables] = useState<PaqueteUsable[]>([])
+  const [usarPaqueteId, setUsarPaqueteId] = useState('')
+  const clientePaqueteId = atencion ? atencion.cliente.id : form.clienteId
+  const tratamientoPaqueteId = atencion ? (tipoNuevoItem === 't' ? idNuevoItem : '') : form.tratamientoId
+  useEffect(() => {
+    setPaquetesUsables([])
+    setUsarPaqueteId('')
+    if (!clientePaqueteId || !tratamientoPaqueteId) return
+    let vigente = true
+    fetch(`/api/clientes/${clientePaqueteId}/paquetes-abiertos?usables=1`)
+      .then((res) => res.json())
+      .then((data: PaqueteUsable[]) => {
+        if (!vigente || !Array.isArray(data)) return
+        const coinciden = data.filter((paquete) => paquete.tratamientoId === tratamientoPaqueteId)
+        setPaquetesUsables(coinciden)
+        // Si la clienta ya tiene un paquete de este tratamiento, la sesión se asocia por defecto.
+        setUsarPaqueteId(coinciden[0]?.id ?? '')
+      })
+      .catch(() => undefined)
+    return () => { vigente = false }
+  }, [clientePaqueteId, tratamientoPaqueteId])
+
+  const selectorPaquete = paquetesUsables.length > 0 && (
+    <label className="mt-3 flex items-start gap-2 rounded-2xl border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900">
+      <input type="checkbox" className="mt-1" checked={Boolean(usarPaqueteId)} onChange={(e) => setUsarPaqueteId(e.target.checked ? paquetesUsables[0].id : '')} />
+      <span>
+        Usar el paquete <strong>{paquetesUsables[0].nombre}</strong> (sesión {paquetesUsables[0].sesionesUsadas + 1} de {paquetesUsables[0].sesionesTotal}).
+        <span className="block text-xs text-sky-700">No se cobrará por Facturación; la sesión se anota al finalizar.</span>
+      </span>
+    </label>
+  )
+
   const [diasProximoTratamientoPorLinea, setDiasProximoTratamientoPorLinea] = useState<Record<string, string>>({})
 
   useEffect(() => {
@@ -205,6 +240,7 @@ export function AtencionEnCursoPanel({ atencion, cabinaId, onClose, onChanged }:
           citaId: modo === 'cita' ? form.citaId || null : null,
           notas: form.notas || null,
           cabinaId: cabinaId || null,
+          ...(usarPaqueteId ? { paqueteId: usarPaqueteId } : {}),
           ...(puedeCambiarPrecio && form.precio !== '' ? { precio: Number(form.precio) } : {}),
         }),
       })
@@ -312,6 +348,7 @@ export function AtencionEnCursoPanel({ atencion, cabinaId, onClose, onChanged }:
         body: JSON.stringify({
           tratamientoId: idNuevoItem,
           esteticistaId: nuevoEsteticistaId,
+          ...(usarPaqueteId ? { paqueteId: usarPaqueteId } : {}),
           ...(nuevaComision !== '' ? { comision: Number(nuevaComision) } : {}),
           ...(puedeCambiarPrecio && nuevoPrecio !== '' ? { precio: Number(nuevoPrecio) } : {}),
         }),
@@ -485,6 +522,8 @@ export function AtencionEnCursoPanel({ atencion, cabinaId, onClose, onChanged }:
           <input value={form.notas} onChange={(e) => setForm((prev) => ({ ...prev, notas: e.target.value }))} className="field mt-2" />
         </div>
 
+        {selectorPaquete}
+
         <button type="button" disabled={saving} onClick={() => void iniciarAtencion()} className="btn-brand w-full disabled:opacity-60">
           {saving ? 'Guardando...' : 'Registrar atención'}
         </button>
@@ -520,7 +559,7 @@ export function AtencionEnCursoPanel({ atencion, cabinaId, onClose, onChanged }:
                     <span>Fin <span className="font-semibold normal-case tracking-normal text-slate-600">{formatearHora(linea.horaFin)}</span></span>
                     <span>Duración <span className="font-semibold normal-case tracking-normal text-slate-600">{calcularDuracion(linea)}</span></span>
                   </div>
-                  <p className={`mt-1.5 font-semibold leading-snug ${inactiva ? 'text-slate-500' : 'text-[#173d36]'}`}>{linea.tratamiento.nombre}</p>
+                  <p className={`mt-1.5 font-semibold leading-snug ${inactiva ? 'text-slate-500' : 'text-[#173d36]'}`}>{linea.tratamiento.nombre}{linea.paqueteId && <span className="ml-2 rounded-full bg-sky-100 px-2 py-0.5 align-middle text-[10px] font-semibold text-sky-800">Paquete</span>}</p>
                   <p className="mt-0.5 text-xs text-slate-500">{linea.esteticista.name}</p>
                   {linea.precio != null && (
                     <p className="mt-1 flex items-center gap-2 text-xs text-slate-500">
@@ -661,6 +700,7 @@ export function AtencionEnCursoPanel({ atencion, cabinaId, onClose, onChanged }:
                 </select>
               </div>
             )}
+            {tipoNuevoItem === 't' && selectorPaquete}
             <button
               type="button"
               disabled={agregandoItem || !idNuevoItem || (tipoNuevoItem === 't' && !nuevoEsteticistaId) || (tipoNuevoItem === 'p' && Number(nuevaComision) > 0 && !comisionEsteticistaId)}
@@ -705,7 +745,7 @@ export function AtencionEnCursoPanel({ atencion, cabinaId, onClose, onChanged }:
         <button type="button" disabled={saving} onClick={() => void irAFacturacion()} className="btn-brand flex-1 disabled:opacity-60">
           {atencion.tratamientos.some((t) => t.estado === 'EN_CURSO') ? 'Finalizar e ir a facturación' : 'Ir a facturación'}
         </button>
-        {(rol === 'ADMIN' || rol === 'SUPERVISOR') && (
+        {rol === 'SUPERVISOR' && (
           <button type="button" disabled={saving} onClick={() => void cancelarAtencionCompleta()} className="flex-1 rounded-xl border border-rose-200 px-5 py-2.5 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 disabled:opacity-60">Cancelar visita</button>
         )}
       </div>

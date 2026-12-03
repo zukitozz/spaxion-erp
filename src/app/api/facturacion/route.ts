@@ -10,6 +10,7 @@ import { hoyPeru, rangoDiaPeru } from '@/lib/fechas'
 import { resolverPagosFactura } from '@/lib/pagos'
 import { parseComision, registrarGastoComision } from '@/lib/comisiones'
 import { cerrarSesionSiCorresponde } from '@/lib/atenciones'
+import { calcularSaldo } from '@/lib/paquetes'
 
 export const dynamic = 'force-dynamic'
 
@@ -65,7 +66,7 @@ export async function POST(req: Request) {
 
   const lineasTratamiento = tratamientoLineIds.length > 0
     ? await prisma.atencionTratamiento.findMany({
-        where: { id: { in: tratamientoLineIds }, atencion: { clienteId: body.clienteId }, estado: { in: ['FINALIZADA', 'EN_CURSO'] }, facturaId: null },
+        where: { id: { in: tratamientoLineIds }, atencion: { clienteId: body.clienteId }, estado: { in: ['FINALIZADA', 'EN_CURSO'] }, facturaId: null, paqueteId: null },
         include: { tratamiento: { select: { nombre: true, precio: true } } },
       })
     : []
@@ -169,7 +170,31 @@ export async function POST(req: Request) {
     for (const c of comisionesManuales) c.concepto = `Comisión ${nombres.get(c.esteticistaId)} - ${c.concepto}`
   }
 
-  const items = [...itemsDeAtenciones, ...itemsManuales]
+  // Paquetes abiertos que se cobran (por su saldo) y se cierran con este comprobante.
+  const paqueteIds: string[] = Array.isArray(body.paqueteIds) ? body.paqueteIds.filter((id: unknown) => typeof id === 'string') : []
+  const paquetesACerrar = paqueteIds.length > 0
+    ? await prisma.paquete.findMany({
+        where: { id: { in: paqueteIds }, clienteId: body.clienteId, activo: true, estado: 'ABIERTO' },
+        include: { facturas: { where: { tipo: 'NOTA_VENTA', activo: true } } },
+      })
+    : []
+  if (paquetesACerrar.length !== paqueteIds.length) {
+    return NextResponse.json({ error: 'Algún paquete seleccionado ya no está abierto o no pertenece al cliente' }, { status: 400 })
+  }
+  // Solo se cobra lo que falta: lo ya abonado quedó registrado (y en caja) en sus notas de venta.
+  const itemsPaquetes = paquetesACerrar
+    .map((paquete) => ({ paquete, saldo: calcularSaldo(paquete.precioTotal, paquete.facturas).saldo }))
+    .filter(({ saldo }) => saldo > 0.01)
+    .map(({ paquete, saldo }) => ({
+      productoId: null as string | null,
+      nombre: `Saldo - ${paquete.nombre}`,
+      cantidad: 1,
+      precioUnit: saldo,
+      total: round2(saldo),
+      precioCatalogo: null as number | null,
+    }))
+
+  const items = [...itemsDeAtenciones, ...itemsPaquetes, ...itemsManuales]
 
   if (items.length === 0) {
     return NextResponse.json({ error: 'Selecciona al menos un producto o tratamiento pendiente' }, { status: 400 })
@@ -249,6 +274,7 @@ export async function POST(req: Request) {
     const creada = await tx.factura.create({
       data: {
         cliente: { connect: { id: body.clienteId } },
+        ...(paquetesACerrar.length === 1 ? { paquete: { connect: { id: paquetesACerrar[0].id } } } : {}),
         tipo: tipo as 'BOLETA' | 'FACTURA' | 'NOTA_VENTA',
         total,
         recargo,
@@ -284,6 +310,14 @@ export async function POST(req: Request) {
       await registrarGastoComision(tx, { ...comision, usuarioId: session.user.id })
     }
 
+    if (paquetesACerrar.length > 0) {
+      const cerrados = await tx.paquete.updateMany({
+        where: { id: { in: paquetesACerrar.map((p) => p.id) }, estado: 'ABIERTO' },
+        data: { estado: 'CERRADO', cerradoAt: new Date() },
+      })
+      if (cerrados.count !== paquetesACerrar.length) throw new Error('PAQUETE_YA_CERRADO')
+    }
+
     // Las líneas que seguían en curso se finalizan al cobrarlas (y se cierra la visita si ya no queda nada abierto).
     const lineasEnCurso = lineasTratamiento.filter((linea) => linea.estado === 'EN_CURSO')
     if (lineasEnCurso.length > 0) {
@@ -314,6 +348,9 @@ export async function POST(req: Request) {
     })
   } catch (error) {
     console.error('Error al registrar la factura', error)
+    if (error instanceof Error && error.message === 'PAQUETE_YA_CERRADO') {
+      return NextResponse.json({ error: 'Un paquete seleccionado ya fue cerrado por otro usuario. Recarga e intenta de nuevo.' }, { status: 409 })
+    }
     if (error instanceof StockInsuficienteError) {
       return NextResponse.json({ error: error.message }, { status: 409 })
     }
