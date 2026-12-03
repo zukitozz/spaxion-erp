@@ -7,6 +7,7 @@ import { cambiarEstadoCabina } from '@/lib/cabinas'
 import { clienteTieneAtencionEnCurso } from '@/lib/atenciones'
 import { rangoDiaPeru } from '@/lib/fechas'
 import { urlFirmada } from '@/lib/storage'
+import { PaqueteError, validarPaqueteParaSesion } from '@/lib/paquetes'
 
 export const dynamic = 'force-dynamic'
 
@@ -196,6 +197,16 @@ export async function POST(req: Request) {
   const precioBody = Number(body.precio)
   const precio = puedeCambiarPrecio && Number.isFinite(precioBody) && precioBody >= 0 ? precioBody : tratamiento.precio
 
+  const paqueteId: string | null = typeof body.paqueteId === 'string' && body.paqueteId ? body.paqueteId : null
+  if (paqueteId) {
+    try {
+      await validarPaqueteParaSesion({ paqueteId, clienteId: body.clienteId, tratamientoId: body.tratamientoId })
+    } catch (error) {
+      if (error instanceof PaqueteError) return NextResponse.json({ error: error.message }, { status: 400 })
+      throw error
+    }
+  }
+
   try {
     const atencion = await prisma.$transaction(async (tx) => {
       if (body.cabinaId) {
@@ -239,6 +250,7 @@ export async function POST(req: Request) {
               tratamientoId: body.tratamientoId,
               esteticistaId: body.esteticistaId,
               orden: 0,
+              paqueteId,
               precio,
               precioCatalogo: tratamiento.precio,
             },

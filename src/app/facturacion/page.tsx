@@ -96,6 +96,16 @@ interface PendienteTratamiento {
   enCurso?: boolean
 }
 
+interface PaqueteAbierto {
+  id: string
+  nombre: string
+  sesionesTotal: number
+  sesionesUsadas: number
+  precioTotal: number
+  pagado: number
+  saldo: number
+}
+
 interface Pendiente {
   id: string
   horaInicio: string
@@ -154,6 +164,9 @@ function FacturacionContent() {
   const [esteticistas, setEsteticistas] = useState<{ id: string; name: string }[]>([])
   const [facturas, setFacturas] = useState<Factura[]>([])
   const [pendientes, setPendientes] = useState<Pendiente[]>([])
+  // Paquetes abiertos del cliente: opcionales, arrancan sin marcar. Al marcarlos se cobra su saldo y se cierran.
+  const [paquetesAbiertos, setPaquetesAbiertos] = useState<PaqueteAbierto[]>([])
+  const [paquetesIncluidos, setPaquetesIncluidos] = useState<Record<string, boolean>>({})
   // Líneas pendientes que NO se cobran en este comprobante (siguen pendientes para otra ocasión).
   const [excluidos, setExcluidos] = useState<Record<string, boolean>>({})
   const incluido = (id: string) => !excluidos[id]
@@ -232,7 +245,9 @@ function FacturacionContent() {
     () => itemsValidos.reduce((sum, item) => sum + item.cantidad * item.precioUnit, 0),
     [itemsValidos],
   )
-  const subtotal = subtotalPendientes + subtotalManual
+  const paquetesSeleccionados = paquetesAbiertos.filter((paquete) => paquetesIncluidos[paquete.id])
+  const subtotalPaquetes = paquetesSeleccionados.reduce((sum, paquete) => sum + paquete.saldo, 0)
+  const subtotal = subtotalPendientes + subtotalPaquetes + subtotalManual
   const hayPendientesIncluidos = pendientes.some((p) => p.tratamientos.some((t) => incluido(t.id)) || p.productos.some((i) => incluido(i.id)))
   // Con pago combinado, el recargo se calcula sobre lo que se paga con tarjeta; los montos de los
   // métodos suman el subtotal y el recargo se cobra aparte con tarjeta.
@@ -477,10 +492,16 @@ function FacturacionContent() {
     setPreciosTratamientoOverride({})
     setPreciosProductoOverride({})
     setExcluidos({})
+    setPaquetesIncluidos({})
     if (!form.clienteId) {
       setPendientes([])
+      setPaquetesAbiertos([])
       return
     }
+    fetch(`/api/clientes/${form.clienteId}/paquetes-abiertos`)
+      .then((res) => res.json())
+      .then((data) => setPaquetesAbiertos(Array.isArray(data) ? data : []))
+      .catch(() => setPaquetesAbiertos([]))
     fetch(`/api/clientes/${form.clienteId}/pendientes`)
       .then((res) => res.json())
       .then((data) => {
@@ -608,7 +629,7 @@ function FacturacionContent() {
 
   const emitirComprobante = async () => {
     if (!form.clienteId) return
-    if (!hayPendientesIncluidos && itemsValidos.length === 0) return
+    if (!hayPendientesIncluidos && paquetesSeleccionados.length === 0 && itemsValidos.length === 0) return
     if (submitting) return
     const aceptado = await confirmar({
       title: 'Registrar comprobante',
@@ -645,6 +666,7 @@ function FacturacionContent() {
         clienteId: form.clienteId,
         tratamientoLineIds: pendientes.flatMap((pendiente) => pendiente.tratamientos.filter((t) => incluido(t.id)).map((t) => t.id)),
         productoLineIds: pendientes.flatMap((pendiente) => pendiente.productos.filter((p) => incluido(p.id)).map((p) => p.id)),
+        paqueteIds: paquetesSeleccionados.map((paquete) => paquete.id),
         preciosTratamiento,
         preciosProducto,
         tipo: form.tipo,
@@ -843,6 +865,35 @@ function FacturacionContent() {
                       onClick={() => setNuevoClienteAbierto(false)}
                       className="rounded-2xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600"
                     >Cancelar</button>
+                  </div>
+                </div>
+              )}
+
+              {paquetesAbiertos.length > 0 && (
+                <div className="rounded-3xl border border-sky-200 bg-sky-50 p-4">
+                  <p className="text-sm font-semibold text-sky-900">Paquetes abiertos de este cliente</p>
+                  <p className="text-xs text-sky-800">Opcional: marca un paquete para cobrar su saldo en este comprobante y cerrarlo.</p>
+                  <div className="mt-3 space-y-2">
+                    {paquetesAbiertos.map((paquete) => (
+                      <label key={paquete.id} className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl bg-white p-3 text-sm">
+                        <span className="flex items-center gap-2 font-medium text-slate-900">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(paquetesIncluidos[paquete.id])}
+                            onChange={() => setPaquetesIncluidos((prev) => ({ ...prev, [paquete.id]: !prev[paquete.id] }))}
+                          />
+                          <span>
+                            {paquete.nombre}
+                            <span className="block text-xs font-normal text-slate-500">
+                              Sesiones {paquete.sesionesUsadas}/{paquete.sesionesTotal} · Total S/ {paquete.precioTotal.toFixed(2)} · Pagado S/ {paquete.pagado.toFixed(2)}
+                            </span>
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-right text-slate-700">
+                          {paquete.saldo > 0.01 ? `Saldo S/ ${paquete.saldo.toFixed(2)}` : 'Pagado: se cierra'}
+                        </span>
+                      </label>
+                    ))}
                   </div>
                 </div>
               )}

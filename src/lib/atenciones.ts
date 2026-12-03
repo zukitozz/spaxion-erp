@@ -24,7 +24,7 @@ export type AtencionEnCurso = Prisma.AtencionGetPayload<{ include: typeof atenci
 // Una línea sigue visible en el dashboard mientras esté abierta o, ya finalizada, hasta que se le
 // emita un comprobante (factura, boleta o nota de venta): ahí se le asigna facturaId.
 const lineaVisible: Prisma.AtencionTratamientoWhereInput = {
-  OR: [{ estado: { in: [...LINEAS_ABIERTAS] } }, { estado: 'FINALIZADA', facturaId: null }],
+  OR: [{ estado: { in: [...LINEAS_ABIERTAS] } }, { estado: 'FINALIZADA', facturaId: null, paqueteId: null }],
 }
 
 export async function listarAtencionesEnCurso() {

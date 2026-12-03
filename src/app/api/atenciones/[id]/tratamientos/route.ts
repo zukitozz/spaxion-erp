@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { requireApiAuth } from '@/lib/api-auth'
 import { auth } from '@/lib/auth'
 import { parseComision, registrarGastoComision } from '@/lib/comisiones'
+import { PaqueteError, validarPaqueteParaSesion } from '@/lib/paquetes'
 
 export const dynamic = 'force-dynamic'
 
@@ -49,6 +50,16 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   const precioBody = Number(body.precio)
   const precio = puedeCambiarPrecio && Number.isFinite(precioBody) && precioBody >= 0 ? precioBody : tratamiento.precio
 
+  const paqueteId: string | null = typeof body.paqueteId === 'string' && body.paqueteId ? body.paqueteId : null
+  if (paqueteId) {
+    try {
+      await validarPaqueteParaSesion({ paqueteId, clienteId: atencion.clienteId, tratamientoId: body.tratamientoId })
+    } catch (error) {
+      if (error instanceof PaqueteError) return NextResponse.json({ error: error.message }, { status: 400 })
+      throw error
+    }
+  }
+
   const orden = atencion.tratamientos.reduce((max, t) => Math.max(max, t.orden), -1) + 1
 
   const comision = parseComision(body.comision)
@@ -60,6 +71,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
         tratamientoId: body.tratamientoId,
         esteticistaId: body.esteticistaId,
         orden,
+        paqueteId,
         precio,
         precioCatalogo: tratamiento.precio,
         comision,
