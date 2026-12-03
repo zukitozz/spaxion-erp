@@ -22,13 +22,16 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
 
   const atencion = await prisma.atencion.findUnique({
     where: { id: params.id },
-    include: { tratamientos: { select: { id: true, estado: true } } },
+    include: { tratamientos: { select: { id: true, estado: true, facturaId: true } } },
   })
   if (!atencion) {
     return NextResponse.json({ error: 'Atención no encontrada' }, { status: 404 })
   }
 
-  const lineasAbiertas = atencion.tratamientos.filter((t) => t.estado === 'PENDIENTE' || t.estado === 'EN_CURSO')
+  // Se cancela lo abierto y también lo finalizado que aún no se facturó (sigue visible en "en curso").
+  const lineasAbiertas = atencion.tratamientos.filter(
+    (t) => t.estado === 'PENDIENTE' || t.estado === 'EN_CURSO' || (t.estado === 'FINALIZADA' && !t.facturaId)
+  )
   if (lineasAbiertas.length === 0) {
     return NextResponse.json({ error: 'La atención ya está cerrada' }, { status: 409 })
   }

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import { ClienteHistorialLink } from '@/components/ClienteHistorialLink'
@@ -93,6 +93,7 @@ export function AtencionEnCursoPanel({ atencion, cabinaId, onClose, onChanged }:
   const [citas, setCitas] = useState<CitaPendiente[]>([])
   const [horasExpiracionCita, setHorasExpiracionCita] = useState(24)
   const [saving, setSaving] = useState(false)
+  const creandoRef = useRef(false)
   const [error, setError] = useState('')
 
   // --- Formulario para crear una atención nueva (sin cabina) ---
@@ -188,29 +189,40 @@ export function AtencionEnCursoPanel({ atencion, cabinaId, onClose, onChanged }:
       setError('Selecciona cliente, tratamiento y esteticista')
       return
     }
+    // Bloqueo síncrono: el estado `saving` no basta ante un doble clic (se actualiza en el siguiente render).
+    if (creandoRef.current) return
+    creandoRef.current = true
     setSaving(true)
     setError('')
-    const response = await fetch('/api/atenciones', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        clienteId: form.clienteId,
-        tratamientoId: form.tratamientoId,
-        esteticistaId: form.esteticistaId,
-        citaId: modo === 'cita' ? form.citaId || null : null,
-        notas: form.notas || null,
-        cabinaId: cabinaId || null,
-        ...(puedeCambiarPrecio && form.precio !== '' ? { precio: Number(form.precio) } : {}),
-      }),
-    })
-    setSaving(false)
-    if (!response.ok) {
-      const data = await response.json()
-      setError(data.error || 'No se pudo registrar la atención')
-      return
+    try {
+      const response = await fetch('/api/atenciones', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          clienteId: form.clienteId,
+          tratamientoId: form.tratamientoId,
+          esteticistaId: form.esteticistaId,
+          citaId: modo === 'cita' ? form.citaId || null : null,
+          notas: form.notas || null,
+          cabinaId: cabinaId || null,
+          ...(puedeCambiarPrecio && form.precio !== '' ? { precio: Number(form.precio) } : {}),
+        }),
+      })
+      if (!response.ok) {
+        const data = await response.json()
+        setError(data.error || 'No se pudo registrar la atención')
+        creandoRef.current = false
+        setSaving(false)
+        return
+      }
+      toast.success('Atención registrada')
+      // Tras éxito se mantiene bloqueado: el panel se cierra/recarga con la atención creada.
+      onChanged()
+    } catch {
+      setError('No se pudo registrar la atención')
+      creandoRef.current = false
+      setSaving(false)
     }
-    toast.success('Atención registrada')
-    onChanged()
   }
 
   const puedeGestionar = (linea: LineaTratamiento) => rol !== 'ESTETICISTA' || linea.esteticista.id === userId
@@ -239,6 +251,32 @@ export function AtencionEnCursoPanel({ atencion, cabinaId, onClose, onChanged }:
     onChanged()
   }
 
+  // Solo las líneas FINALIZADAS se pueden facturar: las que siguen en curso se finalizan antes de pasar a facturación.
+  const irAFacturacion = async () => {
+    if (!atencion) return
+    const enCurso = atencion.tratamientos.filter((t) => t.estado === 'EN_CURSO' && puedeGestionar(t))
+    if (enCurso.length > 0) {
+      setSaving(true)
+      setError('')
+      for (const linea of enCurso) {
+        const dias = diasProximoTratamientoPorLinea[linea.id]
+        const response = await fetch(`/api/atenciones/${atencion.id}/tratamientos/${linea.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ accion: 'finalizar', ...(dias ? { diasProximoTratamiento: Number(dias) } : {}) }),
+        })
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}))
+          setError(data.error || `No se pudo finalizar ${linea.tratamiento.nombre}`)
+          setSaving(false)
+          return
+        }
+      }
+      setSaving(false)
+    }
+    router.push(`/facturacion?clienteId=${atencion.cliente.id}&atencionId=${atencion.id}`)
+  }
+
   const cancelarAtencionCompleta = async () => {
     if (!atencion) return
     setSaving(true)
@@ -247,11 +285,11 @@ export function AtencionEnCursoPanel({ atencion, cabinaId, onClose, onChanged }:
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ accion: 'cancelar' }),
-    })
+    }).catch(() => null)
     setSaving(false)
-    if (!response.ok) {
-      const data = await response.json()
-      setError(data.error || 'No se pudo cancelar la atención')
+    if (!response?.ok) {
+      const data = await response?.json().catch(() => ({}))
+      setError(data?.error || 'No se pudo cancelar la atención')
       return
     }
     toast.success('Atención cancelada')
@@ -664,7 +702,9 @@ export function AtencionEnCursoPanel({ atencion, cabinaId, onClose, onChanged }:
       </div>
 
       <div className="flex flex-wrap gap-3 border-t border-slate-100 pt-4">
-        <button type="button" onClick={() => router.push(`/facturacion?clienteId=${atencion.cliente.id}`)} className="btn-brand flex-1">Ir a facturación</button>
+        <button type="button" disabled={saving} onClick={() => void irAFacturacion()} className="btn-brand flex-1 disabled:opacity-60">
+          {atencion.tratamientos.some((t) => t.estado === 'EN_CURSO') ? 'Finalizar e ir a facturación' : 'Ir a facturación'}
+        </button>
         {(rol === 'ADMIN' || rol === 'SUPERVISOR') && (
           <button type="button" disabled={saving} onClick={() => void cancelarAtencionCompleta()} className="flex-1 rounded-xl border border-rose-200 px-5 py-2.5 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 disabled:opacity-60">Cancelar visita</button>
         )}
