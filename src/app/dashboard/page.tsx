@@ -125,7 +125,7 @@ export default function DashboardPage() {
                 >
                   <p className="font-bold text-amber-900">{atencion.cliente.nombre}</p>
                   <p className="mt-1 text-sm text-slate-600">{tratamientoActual(atencion)}</p>
-                  <p className="mt-1 text-sm text-slate-500">Desde {new Date(atencion.horaInicio).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })}</p>
+                  <p className="mt-1 text-sm text-slate-500">Desde {new Date(atencion.horaInicio).toLocaleString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</p>
                 </button>
               )) : <p className="text-sm text-slate-500">No hay atenciones en curso.</p>}
             </div>

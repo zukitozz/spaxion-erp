@@ -9,6 +9,7 @@ function tiempoTranscurrido(horaInicio: string) {
   const minutos = Math.round((Date.now() - new Date(horaInicio).getTime()) / 60000)
   if (minutos < 60) return `${minutos} min`
   const horas = Math.floor(minutos / 60)
+  if (horas >= 24) return `${Math.floor(horas / 24)} d`
   return `${horas} h ${minutos % 60} min`
 }
 
@@ -66,7 +67,7 @@ export default function BandejaPage() {
                 >
                   <p className="font-semibold text-amber-900">{atencion.cliente.nombre}</p>
                   <p className="mt-1 text-sm text-slate-600">{tratamientoActual(atencion)}</p>
-                  <p className="mt-1 text-sm text-slate-500">Hace {tiempoTranscurrido(atencion.horaInicio)}</p>
+                  <p className="mt-1 text-sm text-slate-500">Desde {new Date(atencion.horaInicio).toLocaleString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })} · hace {tiempoTranscurrido(atencion.horaInicio)}</p>
                 </button>
               ))}
             </div>

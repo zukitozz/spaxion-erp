@@ -2,6 +2,7 @@
 
 import { Fragment, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { useSession } from 'next-auth/react'
 import { ClienteHistorialLink } from '@/components/ClienteHistorialLink'
 import { Spinner } from '@/components/Spinner'
 import { Pagination } from '@/components/Pagination'
@@ -92,6 +93,7 @@ interface PendienteTratamiento {
   nombre: string
   precio: number
   precioCatalogo: number
+  enCurso?: boolean
 }
 
 interface Pendiente {
@@ -155,6 +157,20 @@ function FacturacionContent() {
   // Líneas pendientes que NO se cobran en este comprobante (siguen pendientes para otra ocasión).
   const [excluidos, setExcluidos] = useState<Record<string, boolean>>({})
   const incluido = (id: string) => !excluidos[id]
+  const { data: sessionData } = useSession()
+  const puedeCancelarAtencion = sessionData?.user?.role === 'ADMIN' || sessionData?.user?.role === 'SUPERVISOR'
+  const cancelarAtencionEnCurso = async (atencionId: string) => {
+    if (!(await confirmar({ title: 'Cancelar atención', mensaje: 'Se cancelarán los tratamientos en curso de esta visita. ¿Continuar?' }))) return
+    const res = await fetch(`/api/atenciones/${atencionId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accion: 'cancelar' }) })
+    if (!res.ok) {
+      const data = await res.json().catch(() => null)
+      toast.error(data?.error || 'No se pudo cancelar la atención')
+      return
+    }
+    toast.success('Atención cancelada')
+    const nuevos = await fetch(`/api/clientes/${form.clienteId}/pendientes`).then((r) => r.json()).catch(() => [])
+    setPendientes(Array.isArray(nuevos) ? nuevos : [])
+  }
   const alternarIncluido = (id: string) => setExcluidos((prev) => ({ ...prev, [id]: !prev[id] }))
   const [empresa, setEmpresa] = useState<TicketEmpresaInfo>({ nombreEmpresa: 'Spaxión Centro Estético' })
   const [loading, setLoading] = useState(true)
@@ -467,7 +483,12 @@ function FacturacionContent() {
     }
     fetch(`/api/clientes/${form.clienteId}/pendientes`)
       .then((res) => res.json())
-      .then((data) => setPendientes(Array.isArray(data) ? data : []))
+      .then((data) => {
+        const lista: Pendiente[] = Array.isArray(data) ? data : []
+        setPendientes(lista)
+        // Las líneas aún en curso son opcionales: arrancan sin marcar (siguen en curso si no se cobran).
+        setExcluidos(Object.fromEntries(lista.flatMap((p) => p.tratamientos.filter((t) => t.enCurso).map((t) => [t.id, true]))))
+      })
   }, [form.clienteId])
 
   useEffect(() => {
@@ -836,6 +857,9 @@ function FacturacionContent() {
                         <p className="text-xs text-slate-500">
                           {new Date(pendiente.horaInicio).toLocaleString('es-PE')}
                           {pendiente.cabina ? ` · Cabina ${pendiente.cabina.nombre}` : ''}
+                          {puedeCancelarAtencion && pendiente.tratamientos.some((t) => t.enCurso) && (
+                            <button type="button" onClick={() => void cancelarAtencionEnCurso(pendiente.id)} className="ml-3 font-semibold text-rose-700 hover:underline">Cancelar atención</button>
+                          )}
                         </p>
                         {pendiente.tratamientos.map((item) => {
                           const precioEfectivo = precioTratamientoEfectivo(item)
@@ -844,7 +868,8 @@ function FacturacionContent() {
                               <span className="flex items-center gap-2 font-medium text-slate-900">
                                 <input type="checkbox" checked={incluido(item.id)} onChange={() => alternarIncluido(item.id)} title="Incluir en este cobro" aria-label={`Cobrar ${item.nombre} ahora`} />
                                 {item.nombre}
-                                {!incluido(item.id) && <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-700">Sigue pendiente</span>}
+                                {item.enCurso && <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-800">En curso: se finaliza al cobrar</span>}
+                                {!incluido(item.id) && <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-700">{item.enCurso ? 'Sigue en curso' : 'Sigue pendiente'}</span>}
                                 {precioFueModificado(precioEfectivo, item.precioCatalogo) && (
                                   <span title={`Precio de catálogo: S/ ${item.precioCatalogo.toFixed(2)}`} className="rounded-full bg-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
                                     Precio modificado
