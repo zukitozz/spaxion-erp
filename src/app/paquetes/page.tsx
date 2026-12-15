@@ -149,7 +149,10 @@ export default function PaquetesPage() {
   }
 
   const handleCrearPaquete = async () => {
-    const cliente = clientes.find((c) => c.nombre.toLowerCase() === nuevoPaquete.clienteNombre.trim().toLowerCase())
+    // Normaliza espacios (incl. los sobrantes al inicio/fin o dobles en el nombre guardado), mayúsculas y tildes.
+    const normalizar = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toLowerCase()
+    const buscado = normalizar(nuevoPaquete.clienteNombre)
+    const cliente = clientes.find((c) => normalizar(c.nombre) === buscado)
     if (!cliente) {
       toast.error('Selecciona un cliente válido de la lista')
       return
