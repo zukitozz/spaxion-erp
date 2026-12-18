@@ -21,6 +21,12 @@ const NOMBRE_METODO_PAGO: Record<string, string> = {
   MIXTO: 'Mixto',
 }
 
+const NOMBRE_TIPO_COMPROBANTE: Record<string, string> = {
+  BOLETA: 'Boleta',
+  FACTURA: 'Factura',
+  NOTA_VENTA: 'Nota de venta',
+}
+
 const RECARGO_TARJETA_PORCENTAJE = 5
 const METODOS_PAGO_ABONO =['EFECTIVO', 'TARJETA', 'YAPE', 'PLIN', 'TRANSFERENCIA', 'DEPOSITO'] as const
 
@@ -98,7 +104,7 @@ export default function PaquetesPage() {
     ? (recargoManual !== null ? Number(recargoManual) || 0 : recargoCalculado)
     : 0
   const [notasSeleccionadas, setNotasSeleccionadas] = useState<Set<string>>(new Set())
-  const [tipoComprobante, setTipoComprobante] = useState<'BOLETA' | 'FACTURA'>('BOLETA')
+  const [tipoComprobante, setTipoComprobante] = useState<'BOLETA' | 'FACTURA' | 'NOTA_VENTA'>('BOLETA')
   const [enviando, setEnviando] = useState(false)
   const [sesionForm, setSesionForm] = useState({ fecha: hoyISO(), notas: '' })
   const [registrandoSesion, setRegistrandoSesion] = useState(false)
@@ -345,10 +351,12 @@ export default function PaquetesPage() {
     const paquete = paquetes.find((p) => p.id === paqueteId)
     const aceptado = await confirmar({
       title: 'Emitir comprobante final',
-      mensaje: 'Se emitirá el comprobante que consolida las notas de venta seleccionadas y se enviará a SUNAT.',
+      mensaje: tipoComprobante === 'NOTA_VENTA'
+        ? 'Se emitirá una nota de venta que consolida las notas de venta seleccionadas (no se envía a SUNAT).'
+        : 'Se emitirá el comprobante que consolida las notas de venta seleccionadas y se enviará a SUNAT.',
       detalle: [
         `Paciente: ${paquete?.cliente.nombre ?? '—'}`,
-        `Tipo: ${tipoComprobante}`,
+        `Tipo: ${NOMBRE_TIPO_COMPROBANTE[tipoComprobante]}`,
         `Notas de venta: ${notasSeleccionadas.size}`,
         `Total: S/ ${totalNotasSeleccionadas.toFixed(2)}`,
       ],
@@ -731,11 +739,12 @@ export default function PaquetesPage() {
                     <label className="block text-xs font-semibold text-slate-500">Tipo de comprobante</label>
                     <select
                       value={tipoComprobante}
-                      onChange={(event) => setTipoComprobante(event.target.value as 'BOLETA' | 'FACTURA')}
+                      onChange={(event) => setTipoComprobante(event.target.value as 'BOLETA' | 'FACTURA' | 'NOTA_VENTA')}
                       className="mt-1 rounded-lg border border-slate-200 px-3 py-1.5 text-sm outline-none focus:border-emerald-500"
                     >
                       <option value="BOLETA">Boleta</option>
                       <option value="FACTURA">Factura</option>
+                      <option value="NOTA_VENTA">Nota de venta (no se envía a SUNAT)</option>
                     </select>
                   </div>
                   <p className="font-semibold text-[#173d36]">Total a emitir: S/ {totalNotasSeleccionadas.toFixed(2)}</p>

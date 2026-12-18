@@ -167,7 +167,7 @@ export async function registrarAbono(params: { paqueteId: string; monto: number;
 export async function emitirComprobanteFinal(params: {
   paqueteId: string
   notaIds: string[]
-  tipo: 'BOLETA' | 'FACTURA'
+  tipo: 'BOLETA' | 'FACTURA' | 'NOTA_VENTA'
   usuarioId: string
 }) {
   const { paqueteId, notaIds, tipo, usuarioId } = params
@@ -236,7 +236,7 @@ export async function emitirComprobanteFinal(params: {
             total: nota.total,
           })),
         },
-        tipoComprobante: CODIGO_SUNAT_TIPO_COMPROBANTE[tipo],
+        tipoComprobante: CODIGO_SUNAT_TIPO_COMPROBANTE[tipo] ?? tipo,
         numeracionComprobante,
         fechaHora: new Date(),
         fechaEmision: new Date(),
@@ -264,5 +264,7 @@ export async function emitirComprobanteFinal(params: {
     return creada
   })
 
+  // Una nota de venta consolidadora no se envía a SUNAT (igual que los abonos).
+  if (tipo === 'NOTA_VENTA') return factura
   return (await enviarFacturaASunat(factura.id)) ?? factura
 }

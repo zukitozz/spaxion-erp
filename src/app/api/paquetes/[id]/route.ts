@@ -15,8 +15,9 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
       cliente: { select: { id: true, nombre: true, dni: true, ruc: true, razonSocial: true } },
       tratamiento: { select: { id: true, nombre: true } },
       // Todos los abonos (activos e inactivos) para poder mostrar el histórico completo del paquete.
+      // Se excluye la nota de venta consolidadora (la que absorbió abonos): esa es el comprobante final.
       facturas: {
-        where: { tipo: 'NOTA_VENTA' },
+        where: { tipo: 'NOTA_VENTA', notasAbsorbidas: { none: {} } },
         orderBy: { creadoAt: 'asc' },
       },
     },
@@ -26,7 +27,10 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   }
 
   const comprobanteFinal = await prisma.factura.findFirst({
-    where: { paqueteId: paquete.id, tipo: { not: 'NOTA_VENTA' } },
+    where: {
+      paqueteId: paquete.id,
+      OR: [{ tipo: { not: 'NOTA_VENTA' } }, { notasAbsorbidas: { some: {} } }],
+    },
     include: { items: true },
   })
 

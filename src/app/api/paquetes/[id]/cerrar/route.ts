@@ -17,8 +17,8 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   const tipo = body.tipo
   const notaIds: string[] = Array.isArray(body.notaIds) ? body.notaIds.filter((id: unknown) => typeof id === 'string') : []
 
-  if (tipo !== 'BOLETA' && tipo !== 'FACTURA') {
-    return NextResponse.json({ error: 'tipo debe ser BOLETA o FACTURA' }, { status: 400 })
+  if (tipo !== 'BOLETA' && tipo !== 'FACTURA' && tipo !== 'NOTA_VENTA') {
+    return NextResponse.json({ error: 'tipo debe ser BOLETA, FACTURA o NOTA_VENTA' }, { status: 400 })
   }
 
   try {
