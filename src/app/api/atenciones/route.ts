@@ -7,7 +7,7 @@ import { cambiarEstadoCabina } from '@/lib/cabinas'
 import { clienteTieneAtencionEnCurso } from '@/lib/atenciones'
 import { rangoDiaPeru } from '@/lib/fechas'
 import { urlFirmada } from '@/lib/storage'
-import { PaqueteError, validarPaqueteParaSesion } from '@/lib/paquetes'
+import { PaqueteError, calcularSaldo, validarPaqueteParaSesion } from '@/lib/paquetes'
 
 export const dynamic = 'force-dynamic'
 
@@ -94,6 +94,8 @@ export async function GET(req: Request) {
 
   const whereComprobantes: Prisma.FacturaWhereInput = {
     activo: true,
+    // Los abonos y el comprobante final de un paquete se muestran dentro de la fila del paquete.
+    paqueteId: null,
     atencionTratamientos: { none: {} },
     atencionProductos: { none: { atencion: { tratamientos: { some: {} } } } },
     ...(clienteId ? { clienteId } : {}),
@@ -107,7 +109,22 @@ export async function GET(req: Request) {
       : {}),
   }
 
-  const [atenciones, total, comprobantes, totalComprobantes] = await Promise.all([
+  // Paquetes de sesiones con pagos parciales: aparecen en el histórico desde que se registran
+  // (abiertos o cerrados), con sus abonos y su comprobante final si ya se emitió.
+  const wherePaquetes: Prisma.PaqueteWhereInput = {
+    activo: true,
+    ...(clienteId ? { clienteId } : {}),
+    ...(desde || hasta
+      ? {
+          creadoAt: {
+            ...(desde ? { gte: rangoDiaPeru(desde).gte } : {}),
+            ...(hasta ? { lte: rangoDiaPeru(hasta).lte } : {}),
+          },
+        }
+      : {}),
+  }
+
+  const [atenciones, total, comprobantes, totalComprobantes, paquetes, totalPaquetes] = await Promise.all([
     prisma.atencionTratamiento.findMany({
       where,
       include,
@@ -128,6 +145,34 @@ export async function GET(req: Request) {
         })
       : [],
     incluirComprobantes ? prisma.factura.count({ where: whereComprobantes }) : 0,
+    incluirComprobantes
+      ? prisma.paquete.findMany({
+          where: wherePaquetes,
+          include: {
+            cliente: { select: { id: true, nombre: true } },
+            tratamiento: { select: { id: true, nombre: true } },
+            sesiones: { select: { id: true } },
+            // Abonos vigentes (activos o absorbidos por el comprobante final) y el comprobante final.
+            facturas: {
+              where: { OR: [{ activo: true }, { comprobanteFinalId: { not: null } }] },
+              select: {
+                id: true,
+                tipo: true,
+                numeracionComprobante: true,
+                total: true,
+                recargo: true,
+                fechaHora: true,
+                creadoAt: true,
+                _count: { select: { notasAbsorbidas: true } },
+              },
+              orderBy: { creadoAt: 'asc' },
+            },
+          },
+          orderBy: { creadoAt: 'desc' },
+          take: page * pageSize,
+        })
+      : [],
+    incluirComprobantes ? prisma.paquete.count({ where: wherePaquetes }) : 0,
   ])
 
   const esEsteticista = session?.user?.role === 'ESTETICISTA'
@@ -157,11 +202,35 @@ export async function GET(req: Request) {
     items: factura.items,
   }))
 
-  const mezclados = [...itemsAtencion, ...itemsComprobante]
+  const itemsPaquete = paquetes.map((paquete) => {
+    // Comprobante final: Boleta/Factura del paquete, o la nota de venta que consolidó abonos.
+    const esFinal = (f: (typeof paquete.facturas)[number]) => f.tipo !== 'NOTA_VENTA' || f._count.notasAbsorbidas > 0
+    const final = paquete.facturas.find(esFinal) ?? null
+    const abonos = paquete.facturas.filter((f) => !esFinal(f))
+    const { pagado, saldo } = calcularSaldo(paquete.precioTotal, abonos)
+    return {
+      tipoRegistro: 'PAQUETE' as const,
+      id: paquete.id,
+      horaInicio: paquete.creadoAt,
+      cliente: paquete.cliente,
+      nombre: paquete.nombre,
+      tratamiento: paquete.tratamiento,
+      estado: paquete.estado,
+      precioTotal: paquete.precioTotal,
+      pagado,
+      saldo,
+      sesionesTotal: paquete.sesionesTotal,
+      sesionesUsadas: paquete.sesiones.length,
+      abonos: abonos.map((f) => ({ id: f.id, numeracionComprobante: f.numeracionComprobante, total: f.total, fecha: f.fechaHora ?? f.creadoAt })),
+      comprobanteFinal: final ? { id: final.id, tipo: final.tipo, numeracionComprobante: final.numeracionComprobante, total: final.total } : null,
+    }
+  })
+
+  const mezclados = [...itemsAtencion, ...itemsComprobante, ...itemsPaquete]
     .sort((a, b) => new Date(b.horaInicio).getTime() - new Date(a.horaInicio).getTime())
     .slice((page - 1) * pageSize, page * pageSize)
 
-  return NextResponse.json({ items: mezclados, total: total + totalComprobantes, page, pageSize })
+  return NextResponse.json({ items: mezclados, total: total + totalComprobantes + totalPaquetes, page, pageSize })
 }
 
 export async function POST(req: Request) {

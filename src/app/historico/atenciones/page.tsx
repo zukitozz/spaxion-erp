@@ -31,6 +31,24 @@ interface Comprobante extends FacturaResumen {
   items: { id: string; nombre: string; cantidad: number; total: number }[]
 }
 
+// Paquete de sesiones con pagos parciales: figura desde que se registra, abierto o cerrado.
+interface PaqueteRegistro {
+  tipoRegistro: 'PAQUETE'
+  id: string
+  horaInicio: string
+  cliente: Cliente
+  nombre: string
+  tratamiento: { id: string; nombre: string } | null
+  estado: 'ABIERTO' | 'CERRADO'
+  precioTotal: number
+  pagado: number
+  saldo: number
+  sesionesTotal: number
+  sesionesUsadas: number
+  abonos: { id: string; numeracionComprobante: string | null; total: number; fecha: string }[]
+  comprobanteFinal: FacturaResumen | null
+}
+
 function etiquetaComprobante(f: FacturaResumen) {
   return `${tipoComprobanteLabels[f.tipo]}${f.numeracionComprobante ? ` ${f.numeracionComprobante}` : ''}`
 }
@@ -213,7 +231,7 @@ function HistoricoAtencionesContent() {
   const [tratamientos, setTratamientos] = useState<Tratamiento[]>([])
   const [cabinas, setCabinas] = useState<Cabina[]>([])
   const [esteticistas, setEsteticistas] = useState<Esteticista[]>([])
-  const [registros, setRegistros] = useState<(Atencion | Comprobante)[]>([])
+  const [registros, setRegistros] = useState<(Atencion | Comprobante | PaqueteRegistro)[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(15)
@@ -487,7 +505,42 @@ function HistoricoAtencionesContent() {
                       </tr>
                     </thead>
                     <tbody>
-                      {registros.map((registro) => registro.tipoRegistro === 'COMPROBANTE' ? (
+                      {registros.map((registro) => registro.tipoRegistro === 'PAQUETE' ? (
+                        <tr key={`p-${registro.id}`} className="border-b border-slate-100 align-top">
+                          <td className="py-3 pr-4">{new Date(registro.horaInicio).toLocaleString('es-PE')}</td>
+                          <td className="py-3 pr-4 font-medium text-slate-900">{registro.cliente.nombre}</td>
+                          <td className="py-3 pr-4">
+                            <p className="font-medium">Paquete: {registro.nombre}</p>
+                            <p className="text-xs text-slate-500">
+                              {registro.tratamiento ? `${registro.tratamiento.nombre} · ` : ''}{registro.sesionesUsadas} de {registro.sesionesTotal} sesiones
+                            </p>
+                            {registro.abonos.length > 0 && (
+                              <ul className="mt-1 space-y-0.5 text-xs text-slate-500">
+                                {registro.abonos.map((abono) => (
+                                  <li key={abono.id}>
+                                    <span className="font-mono">{abono.numeracionComprobante || '—'}</span> · {new Date(abono.fecha).toLocaleDateString('es-PE')} · S/ {abono.total.toFixed(2)}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </td>
+                          {verMontos && <td className="py-3 pr-4">
+                            S/ {registro.precioTotal.toFixed(2)}
+                            <p className="text-xs text-slate-500">Pagado S/ {registro.pagado.toFixed(2)}</p>
+                            {registro.saldo > 0.01 && <p className="text-xs text-rose-700">Saldo S/ {registro.saldo.toFixed(2)}</p>}
+                          </td>}
+                          <td className="py-3 pr-4 text-slate-400">—</td>
+                          <td className="py-3 pr-4">
+                            <span className={`rounded-full px-3 py-1 text-xs font-semibold ${registro.estado === 'CERRADO' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'}`}>
+                              {registro.estado === 'CERRADO' ? 'Paquete cerrado' : 'Paquete abierto'}
+                            </span>
+                            {registro.comprobanteFinal && (
+                              <span className="ml-2 rounded-full bg-sky-100 px-3 py-1 text-xs font-semibold text-sky-900">{etiquetaComprobante(registro.comprobanteFinal)}</span>
+                            )}
+                          </td>
+                          <td className="py-3 pr-4 text-center"><Camera size={18} className="mx-auto text-slate-300" aria-hidden /></td>
+                        </tr>
+                      ) : registro.tipoRegistro === 'COMPROBANTE' ? (
                         <tr key={`c-${registro.id}`} className="border-b border-slate-100">
                           <td className="py-3 pr-4">{new Date(registro.horaInicio).toLocaleString('es-PE')}</td>
                           <td className="py-3 pr-4 font-medium text-slate-900">{registro.cliente.nombre}</td>

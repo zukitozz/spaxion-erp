@@ -25,8 +25,10 @@ export async function GET(req: Request) {
   const url = new URL(req.url)
   const soloConSaldo = url.searchParams.get('conSaldo') === 'true'
 
+  // Los paquetes cerrados (con comprobante final emitido) salen de esta lista; quedan en el
+  // histórico del cliente. Sus sesiones pendientes se siguen tomando desde la atención.
   const paquetes = await prisma.paquete.findMany({
-    where: { activo: true, ...(soloConSaldo ? { estado: 'ABIERTO' } : {}) },
+    where: { activo: true, estado: 'ABIERTO' },
     include: abonosActivosInclude,
     orderBy: { creadoAt: 'desc' },
   })
