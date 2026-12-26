@@ -10,6 +10,7 @@ import { useToast } from '@/components/Toast'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { imprimirTicket, puedeImprimirTicket, type TicketEmpresaInfo } from '@/lib/ticket'
 import { SearchSelect } from '@/components/SearchSelect'
+import { ConsultaDocumento } from '@/components/ConsultaDocumento'
 
 const FACTURAS_PAGE_SIZE = 10
 const RECARGO_TARJETA_PORCENTAJE = 5
@@ -210,6 +211,8 @@ function FacturacionContent() {
   const [showClienteDropdown, setShowClienteDropdown] = useState(false)
   const [nuevoClienteAbierto, setNuevoClienteAbierto] = useState(false)
   const [nuevoCliente, setNuevoCliente] = useState({ nombre: '', tipoDocumento: 'DNI' as 'DNI' | 'RUC' | 'CE', numeroDocumento: '' })
+  // Razón social traída por la consulta, junto al RUC al que pertenece.
+  const [razonSocialConsultada, setRazonSocialConsultada] = useState({ ruc: '', razonSocial: '' })
   const [creandoCliente, setCreandoCliente] = useState(false)
 
   // Precio editado en caja para una línea pendiente puntual (tratamiento o producto ya
@@ -543,6 +546,9 @@ function FacturacionContent() {
         dni: nuevoCliente.tipoDocumento === 'DNI' ? nuevoCliente.numeroDocumento : null,
         ruc: nuevoCliente.tipoDocumento === 'RUC' ? nuevoCliente.numeroDocumento : null,
         carnetExtranjeria: nuevoCliente.tipoDocumento === 'CE' ? nuevoCliente.numeroDocumento : null,
+        razonSocial: nuevoCliente.tipoDocumento === 'RUC' && razonSocialConsultada.ruc === nuevoCliente.numeroDocumento.replace(/\s/g, '')
+          ? razonSocialConsultada.razonSocial
+          : null,
       }),
     })
     const data = await response.json()
@@ -849,6 +855,16 @@ function FacturacionContent() {
                       placeholder={nuevoCliente.tipoDocumento === 'DNI' ? 'Número de DNI' : nuevoCliente.tipoDocumento === 'CE' ? 'Número de Carnet de Extranjería' : 'Número de RUC'}
                       className="rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
                     />
+                    {nuevoCliente.tipoDocumento !== 'CE' && (
+                      <ConsultaDocumento
+                        tipo={nuevoCliente.tipoDocumento}
+                        numero={nuevoCliente.numeroDocumento}
+                        onEncontrado={(c) => {
+                          setNuevoCliente((prev) => ({ ...prev, nombre: c.razonSocial || prev.nombre }))
+                          setRazonSocialConsultada({ ruc: c.ruc, razonSocial: c.razonSocial || '' })
+                        }}
+                      />
+                    )}
                   </div>
                   <div className="mt-3 flex gap-3">
                     <button
