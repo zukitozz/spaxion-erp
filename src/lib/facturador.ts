@@ -47,7 +47,11 @@ function construirItem(item: FacturaItem) {
  * Catálogo 06 SUNAT (tipo de documento de identidad): 1=DNI, 4=Carnet de Extranjería, 6=RUC.
  * Una Factura exige RUC; una Boleta acepta DNI, Carnet de Extranjería o RUC.
  */
-function datosReceptor(cliente: Cliente, tipoComprobante: string) {
+function datosReceptor(factura: FacturaParaEnvio, tipoComprobante: string) {
+  const { cliente } = factura
+  if (factura.receptorRuc) {
+    return { tipo_documento: '6', numero_documento: factura.receptorRuc, razon_social: factura.receptorRazonSocial || cliente.razonSocial || cliente.nombre }
+  }
   if (cliente.ruc) {
     return { tipo_documento: '6', numero_documento: cliente.ruc, razon_social: cliente.razonSocial || cliente.nombre }
   }
@@ -161,7 +165,7 @@ export async function enviarComprobante(factura: FacturaParaEnvio): Promise<Resu
     gravadas,
     igv,
     tipo_moneda: factura.tipoMoneda || 'PEN',
-    receptor: datosReceptor(factura.cliente, tipo),
+    receptor: datosReceptor(factura, tipo),
     items: factura.items.map(construirItem),
   }
   if (factura.montoLetras) payload.monto_letras = factura.montoLetras
@@ -210,6 +214,20 @@ export async function enviarComprobante(factura: FacturaParaEnvio): Promise<Resu
   }
   // Un rechazo de SUNAT también responde 201: el éxito se decide por `estado`.
   return interpretar(data)
+}
+
+/** true si el facturador o SUNAT ya tiene el comprobante: sus datos no se pueden cambiar. */
+export async function comprobanteYaRegistrado(tipoComprobante: string, numeracion: string): Promise<boolean> {
+  const { baseUrl, ruc } = configuracionApi()
+  const response = await fetch(`${baseUrl}/empresas/${ruc}/comprobantes/${tipoComprobante}-${numeracion}`, {
+    headers: cabeceras(),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  })
+  if (response.status === 404) return false
+  const data = await response.json().catch(() => null)
+  if (response.status === 401 || response.status === 403) throw errorAuth(response.status, data)
+  if (!response.ok || !data) throw new Error(mensajeHttp(response.status, data))
+  return interpretar(data).exito
 }
 
 /**

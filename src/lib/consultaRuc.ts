@@ -1,6 +1,10 @@
 // Consulta de contribuyentes (API ConsultaRuc). Solo backend: usa CONSULTA_RUC_API_KEY.
 // Nunca loguear el número consultado, la URL, los nombres ni la clave.
 
+import { rucValido } from './ruc'
+
+export { rucValido }
+
 export interface DireccionContribuyente {
   tipoVia: string | null
   nombreVia: string | null
@@ -31,13 +35,6 @@ export type ResultadoConsulta =
   | { tipo: 'no-encontrado' }
   | { tipo: 'numero-invalido' }
   | { tipo: 'no-disponible' }
-
-export function rucValido(ruc: string): boolean {
-  if (!/^\d{11}$/.test(ruc)) return false
-  const pesos = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2]
-  const suma = pesos.reduce((s, p, i) => s + p * Number(ruc[i]), 0)
-  return (11 - (suma % 11)) % 10 === Number(ruc[10])
-}
 
 const TIMEOUT_MS = 5_000
 const MAX_REINTENTOS = 2

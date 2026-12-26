@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Spinner } from '@/components/Spinner'
 import type { Contribuyente, ResultadoConsulta } from '@/lib/consultaRuc'
 
-function direccionTexto({ direccion: d }: Contribuyente) {
+export function direccionTexto({ direccion: d }: Contribuyente) {
   const con = (etiqueta: string, valor: string | null) => {
     const limpio = valor?.trim()
     return limpio && !/^-+$/.test(limpio) ? `${etiqueta}${limpio}` : ''

@@ -25,6 +25,9 @@ export interface TicketFacturaInfo {
   igv?: number | null
   montoLetras?: string | null
   cliente: TicketClienteInfo
+  receptorRuc?: string | null
+  receptorRazonSocial?: string | null
+  receptorDireccion?: string | null
   items: TicketItemInfo[]
   pagoEfectivo?: number | null
   pagoTarjeta?: number | null
@@ -72,14 +75,16 @@ function escapeHtml(value: string): string {
 }
 
 function construirHtmlTicket(factura: TicketFacturaInfo, empresa: TicketEmpresaInfo, qrDataUrl: string): string {
-  const esFactura = factura.tipo === 'FACTURA'
-  const nombreCliente = esFactura && factura.cliente.razonSocial ? factura.cliente.razonSocial : factura.cliente.nombre
-  const documentoCliente = esFactura
-    ? (factura.cliente.ruc ? `RUC: ${factura.cliente.ruc}` : '')
-    : factura.cliente.dni
-      ? `DNI: ${factura.cliente.dni}`
-      : factura.cliente.carnetExtranjeria
-        ? `CE: ${factura.cliente.carnetExtranjeria}`
+  // Mismo criterio que datosReceptor (facturador.ts): el ticket debe mostrar al receptor declarado a SUNAT.
+  const { cliente } = factura
+  const rucReceptor = factura.receptorRuc || cliente.ruc
+  const nombreReceptor = factura.receptorRazonSocial || (rucReceptor && cliente.razonSocial) || cliente.nombre
+  const documentoReceptor = rucReceptor
+    ? `RUC: ${rucReceptor}`
+    : cliente.dni
+      ? `DNI: ${cliente.dni}`
+      : cliente.carnetExtranjeria
+        ? `CE: ${cliente.carnetExtranjeria}`
         : ''
 
   const filasItems = factura.items.map((item) => `
@@ -137,8 +142,9 @@ function construirHtmlTicket(factura: TicketFacturaInfo, empresa: TicketEmpresaI
   </div>
   <div class="separador"></div>
   <p>Fecha: ${factura.fechaHora ? new Date(factura.fechaHora).toLocaleString('es-PE') : '-'}</p>
-  <p>Cliente: ${escapeHtml(nombreCliente)}</p>
-  ${documentoCliente ? `<p>${documentoCliente}</p>` : ''}
+  <p>${rucReceptor ? 'Razón social' : 'Cliente'}: ${escapeHtml(nombreReceptor)}</p>
+  ${documentoReceptor ? `<p>${escapeHtml(documentoReceptor)}</p>` : ''}
+  ${factura.receptorDireccion ? `<p>Dirección: ${escapeHtml(factura.receptorDireccion)}</p>` : ''}
   <div class="separador"></div>
   ${filasItems}
   <div class="separador"></div>
