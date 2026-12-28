@@ -11,6 +11,7 @@ import { resolverPagosFactura } from '@/lib/pagos'
 import { parseComision, registrarGastoComision } from '@/lib/comisiones'
 import { cerrarSesionSiCorresponde } from '@/lib/atenciones'
 import { calcularSaldo } from '@/lib/paquetes'
+import { resolverReceptor, type ReceptorFactura } from '@/lib/ruc'
 
 export const dynamic = 'force-dynamic'
 
@@ -229,6 +230,15 @@ export async function POST(req: Request) {
 
   const tipo: string = body.tipo || 'BOLETA'
 
+  let receptor: ReceptorFactura | null = null
+  if (tipo === 'FACTURA') {
+    const cliente = await prisma.cliente.findUnique({ where: { id: body.clienteId }, select: { nombre: true, ruc: true, razonSocial: true } })
+    if (!cliente) return NextResponse.json({ error: 'Cliente no encontrado' }, { status: 404 })
+    const resultado = resolverReceptor(body.receptor, cliente)
+    if ('error' in resultado) return NextResponse.json({ error: resultado.error }, { status: 400 })
+    receptor = resultado.receptor
+  }
+
   const tipoDocumento = TIPO_DOCUMENTO_CORRELATIVO[tipo]
   const configuracion = await prisma.configuracion.findUnique({ where: { id: 'default' }, select: { ruc: true } })
   if (!configuracion?.ruc) {
@@ -297,6 +307,7 @@ export async function POST(req: Request) {
         enviado: false,
         usuario: { connect: { id: session.user.id } },
         ruc: configuracion.ruc,
+        ...(receptor ? { receptorRuc: receptor.ruc, receptorRazonSocial: receptor.razonSocial, receptorDireccion: receptor.direccion || null } : {}),
         pagoEfectivo: columnasPago.pagoEfectivo,
         pagoTarjeta: columnasPago.pagoTarjeta,
         pagoYape: columnasPago.pagoYape,

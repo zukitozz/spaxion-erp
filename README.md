@@ -49,7 +49,11 @@ Proyecto inicial para un sistema ERP/POS de gestión de spa con Next.js 14, Post
   - `FACTURADOR_API_KEY`: API key del facturador, enviada como `X-API-Key` en todas las llamadas (solo backend, no exponer al cliente).
   - Se llama solo desde el backend. Las boletas quedan `generado` y el facturador las declara solo en el resumen diario (00:10 hora de Lima); ya no se llama a `/resumenes-diarios`.
   - Razón social, dirección fiscal y UBIGEO del emisor se configuran en Ajustes/Configuracion (`razonSocial`, `direccionFiscal`, `codigoUbigeo`), no como variables de entorno.
-  - Una Factura exige que el cliente tenga RUC registrado; una Boleta acepta DNI o RUC.
+  - Una Factura exige RUC: por defecto el registrado del cliente, pero al facturar se puede ingresar otro (queda en `Factura.receptorRuc/receptorRazonSocial/receptorDireccion`, sin tocar la ficha del cliente). Una Boleta acepta DNI o RUC.
+- Consulta de RUC/DNI (`src/lib/consultaRuc.ts`), desde el formulario de clientes y el alta rápida de facturación y los datos de la factura. Solo backend:
+  - `CONSULTA_RUC_URL`: `https://zpme8cbjcg.execute-api.us-east-2.amazonaws.com/v1`
+  - `CONSULTA_RUC_API_KEY`: se obtiene en AWS (`us-east-2`) → API Gateway → API keys → `consulta-ruc`. Configurarla como secreto en el hosting.
+  - La consulta por DNI solo encuentra personas naturales con RUC (no reemplaza a RENIEC).
 - Google Calendar se integra con OAuth 2.0 real (dos sentidos):
   1. En [Google Cloud Console](https://console.cloud.google.com/), crea un proyecto y habilita "Google Calendar API".
   2. Configura la pantalla de consentimiento OAuth (modo interno o externo con tu email como test user).

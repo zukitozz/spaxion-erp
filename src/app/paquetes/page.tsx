@@ -5,6 +5,8 @@ import { useSession } from 'next-auth/react'
 import { ClienteHistorialLink } from '@/components/ClienteHistorialLink'
 import { Spinner } from '@/components/Spinner'
 import { Pagination } from '@/components/Pagination'
+import { ReceptorFacturaFields } from '@/components/ReceptorFacturaFields'
+import { RECEPTOR_VACIO, receptorCompleto, receptorDeCliente, type ReceptorFactura } from '@/lib/ruc'
 import { useToast } from '@/components/Toast'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { SearchSelect } from '@/components/SearchSelect'
@@ -33,6 +35,8 @@ const METODOS_PAGO_ABONO =['EFECTIVO', 'TARJETA', 'YAPE', 'PLIN', 'TRANSFERENCIA
 interface Cliente {
   id: string
   nombre: string
+  ruc?: string | null
+  razonSocial?: string | null
 }
 
 interface Tratamiento {
@@ -105,6 +109,8 @@ export default function PaquetesPage() {
     : 0
   const [notasSeleccionadas, setNotasSeleccionadas] = useState<Set<string>>(new Set())
   const [tipoComprobante, setTipoComprobante] = useState<'BOLETA' | 'FACTURA' | 'NOTA_VENTA'>('BOLETA')
+  // Empresa a la que se emite la factura; puede no ser el cliente registrado.
+  const [receptor, setReceptor] = useState<ReceptorFactura>(RECEPTOR_VACIO)
   const [enviando, setEnviando] = useState(false)
   const [sesionForm, setSesionForm] = useState({ fecha: hoyISO(), notas: '' })
   const [registrandoSesion, setRegistrandoSesion] = useState(false)
@@ -357,6 +363,7 @@ export default function PaquetesPage() {
       detalle: [
         `Paciente: ${paquete?.cliente.nombre ?? '—'}`,
         `Tipo: ${NOMBRE_TIPO_COMPROBANTE[tipoComprobante]}`,
+        ...(tipoComprobante === 'FACTURA' ? [`Factura a: ${receptor.razonSocial} (RUC ${receptor.ruc})`] : []),
         `Notas de venta: ${notasSeleccionadas.size}`,
         `Total: S/ ${totalNotasSeleccionadas.toFixed(2)}`,
       ],
@@ -368,7 +375,11 @@ export default function PaquetesPage() {
     const response = await fetch(`/api/paquetes/${paqueteId}/cerrar`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tipo: tipoComprobante, notaIds: [...notasSeleccionadas] }),
+      body: JSON.stringify({
+        tipo: tipoComprobante,
+        notaIds: [...notasSeleccionadas],
+        receptor: tipoComprobante === 'FACTURA' ? receptor : undefined,
+      }),
     })
     const data = await response.json().catch(() => null)
     setEnviando(false)
@@ -734,6 +745,16 @@ export default function PaquetesPage() {
                     </label>
                   ))}
                 </div>
+                {tipoComprobante === 'FACTURA' && (
+                  <div className="mt-3">
+                    <ReceptorFacturaFields
+                      clave={paqueteAbierto.id}
+                      inicial={receptorDeCliente(clientes.find((c) => c.id === paqueteAbierto.cliente.id))}
+                      value={receptor}
+                      onChange={setReceptor}
+                    />
+                  </div>
+                )}
                 <div className="mt-3 flex flex-wrap items-end gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-500">Tipo de comprobante</label>
@@ -748,7 +769,7 @@ export default function PaquetesPage() {
                     </select>
                   </div>
                   <p className="font-semibold text-[#173d36]">Total a emitir: S/ {totalNotasSeleccionadas.toFixed(2)}</p>
-                  <button type="button" disabled={enviando || notasSeleccionadas.size === 0} onClick={() => void handleEmitirComprobante(paqueteAbierto.id)} className="btn-brand disabled:opacity-50">
+                  <button type="button" disabled={enviando || notasSeleccionadas.size === 0 || (tipoComprobante === 'FACTURA' && !receptorCompleto(receptor))} onClick={() => void handleEmitirComprobante(paqueteAbierto.id)} className="btn-brand disabled:opacity-50">
                     {enviando ? 'Emitiendo...' : 'Emitir comprobante final'}
                   </button>
                 </div>

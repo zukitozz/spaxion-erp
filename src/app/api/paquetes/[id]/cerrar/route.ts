@@ -27,6 +27,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
       notaIds,
       tipo,
       usuarioId: session.user.id,
+      receptor: body.receptor,
     })
     if (!factura.enviado && factura.tipo !== 'NOTA_VENTA') {
       return NextResponse.json({ error: factura.errors, factura }, { status: 502 })

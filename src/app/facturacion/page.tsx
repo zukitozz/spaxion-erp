@@ -10,6 +10,9 @@ import { useToast } from '@/components/Toast'
 import { useConfirm } from '@/components/ConfirmDialog'
 import { imprimirTicket, puedeImprimirTicket, type TicketEmpresaInfo } from '@/lib/ticket'
 import { SearchSelect } from '@/components/SearchSelect'
+import { ConsultaDocumento } from '@/components/ConsultaDocumento'
+import { ReceptorFacturaFields } from '@/components/ReceptorFacturaFields'
+import { RECEPTOR_VACIO, receptorCompleto, receptorDeCliente, type ReceptorFactura } from '@/lib/ruc'
 
 const FACTURAS_PAGE_SIZE = 10
 const RECARGO_TARJETA_PORCENTAJE = 5
@@ -78,6 +81,9 @@ interface Factura {
   pagoYape: number | null
   pagoTransferencia: number | null
   pagoDeposito: number | null
+  receptorRuc: string | null
+  receptorRazonSocial: string | null
+  receptorDireccion: string | null
 }
 
 interface PendienteProducto {
@@ -202,6 +208,12 @@ function FacturacionContent() {
     pagos: [createInitialPago()],
     items: [createInitialItem()],
   })
+  // Empresa a la que se emite la factura; puede no ser el cliente registrado.
+  const [receptor, setReceptor] = useState<ReceptorFactura>(RECEPTOR_VACIO)
+  const clienteSeleccionado = clientes.find((cliente) => cliente.id === form.clienteId)
+  // Factura con envío fallido cuyo receptor se está corrigiendo.
+  const [facturaACorregir, setFacturaACorregir] = useState<Factura | null>(null)
+  const [receptorCorregido, setReceptorCorregido] = useState<ReceptorFactura>(RECEPTOR_VACIO)
   const [busquedaFactura, setBusquedaFactura] = useState('')
   const [paginaFactura, setPaginaFactura] = useState(1)
   const [fechaFactura, setFechaFactura] = useState(() => hoyISO())
@@ -210,6 +222,8 @@ function FacturacionContent() {
   const [showClienteDropdown, setShowClienteDropdown] = useState(false)
   const [nuevoClienteAbierto, setNuevoClienteAbierto] = useState(false)
   const [nuevoCliente, setNuevoCliente] = useState({ nombre: '', tipoDocumento: 'DNI' as 'DNI' | 'RUC' | 'CE', numeroDocumento: '' })
+  // Razón social traída por la consulta, junto al RUC al que pertenece.
+  const [razonSocialConsultada, setRazonSocialConsultada] = useState({ ruc: '', razonSocial: '' })
   const [creandoCliente, setCreandoCliente] = useState(false)
 
   // Precio editado en caja para una línea pendiente puntual (tratamiento o producto ya
@@ -274,7 +288,9 @@ function FacturacionContent() {
     if (!query) return facturas
     return facturas.filter((factura) =>
       (factura.numeracionComprobante || '').toLowerCase().includes(query) ||
-      factura.cliente.nombre.toLowerCase().includes(query),
+      factura.cliente.nombre.toLowerCase().includes(query) ||
+      (factura.receptorRazonSocial || '').toLowerCase().includes(query) ||
+      (factura.receptorRuc || '').includes(query),
     )
   }, [facturas, busquedaFactura])
 
@@ -322,6 +338,9 @@ function FacturacionContent() {
                   </td>
                   <td className="py-3 pr-4 font-semibold text-[#173d36]">
                     <ClienteHistorialLink clienteId={factura.cliente.id} nombre={factura.cliente.nombre} className="hover:text-emerald-700" />
+                    {factura.receptorRuc && (
+                      <span className="block text-xs font-normal text-slate-500">{factura.receptorRazonSocial} · RUC {factura.receptorRuc}</span>
+                    )}
                   </td>
                   <td className="py-3 pr-4 text-slate-600">{factura.tipo}</td>
                   <td className="py-3 pr-4 text-slate-600">
@@ -393,6 +412,20 @@ function FacturacionContent() {
                           className="rounded-full border border-rose-300 px-4 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-50 disabled:opacity-50"
                         >
                           {reenviandoId === factura.id ? 'Reenviando...' : 'Reenviar a SUNAT'}
+                        </button>
+                      )}
+                      {!factura.enviado && factura.tipo === 'FACTURA' && (
+                        <button
+                          type="button"
+                          disabled={reenviandoId === factura.id}
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            setReceptorCorregido(RECEPTOR_VACIO)
+                            setFacturaACorregir(factura)
+                          }}
+                          className="rounded-full border border-[#00483f] px-4 py-1.5 text-xs font-bold text-[#00483f] transition hover:bg-[#00483f] hover:text-white disabled:opacity-50"
+                        >
+                          Corregir RUC y reenviar
                         </button>
                       )}
                     </div>
@@ -543,6 +576,9 @@ function FacturacionContent() {
         dni: nuevoCliente.tipoDocumento === 'DNI' ? nuevoCliente.numeroDocumento : null,
         ruc: nuevoCliente.tipoDocumento === 'RUC' ? nuevoCliente.numeroDocumento : null,
         carnetExtranjeria: nuevoCliente.tipoDocumento === 'CE' ? nuevoCliente.numeroDocumento : null,
+        razonSocial: nuevoCliente.tipoDocumento === 'RUC' && razonSocialConsultada.ruc === nuevoCliente.numeroDocumento.replace(/\s/g, '')
+          ? razonSocialConsultada.razonSocial
+          : null,
       }),
     })
     const data = await response.json()
@@ -607,6 +643,7 @@ function FacturacionContent() {
       pagos: [createInitialPago()],
       items: [createInitialItem()],
     })
+    setReceptor(RECEPTOR_VACIO)
     setClienteQuery('')
     setNuevoClienteAbierto(false)
     setNuevoCliente({ nombre: '', tipoDocumento: 'DNI', numeroDocumento: '' })
@@ -639,6 +676,7 @@ function FacturacionContent() {
       detalle: [
         `Cliente: ${clienteQuery}`,
         `Tipo: ${form.tipo.replace('_', ' ')}`,
+        ...(form.tipo === 'FACTURA' ? [`Factura a: ${receptor.razonSocial} (RUC ${receptor.ruc})`] : []),
         `Pago: ${form.pagoMixto ? 'Mixto' : form.metodoPago}`,
         ...(recargo > 0 ? [`Recargo tarjeta: S/ ${recargo.toFixed(2)}`] : []),
         `Total: S/ ${total.toFixed(2)}`,
@@ -670,6 +708,7 @@ function FacturacionContent() {
         preciosTratamiento,
         preciosProducto,
         tipo: form.tipo,
+        receptor: form.tipo === 'FACTURA' ? receptor : undefined,
         metodoPago: form.metodoPago,
         recargo,
         pagos: form.pagoMixto ? form.pagos.map((p) => ({ metodo: p.metodo, monto: Number(p.monto) || 0 })) : undefined,
@@ -686,7 +725,7 @@ function FacturacionContent() {
 
     resetForm()
     setMostrarFormulario(false)
-    await loadData()
+    await Promise.all([loadData(), loadFacturas(fechaFactura)])
 
     if (data?.tipo !== 'NOTA_VENTA' && !data?.enviado) {
       toast.error(data?.errors || 'La factura se registró, pero falló el envío a SUNAT')
@@ -699,21 +738,24 @@ function FacturacionContent() {
     }
   }
 
-  const handleReenviar = async (facturaId: string) => {
+  const handleReenviar = async (facturaId: string, receptorNuevo?: ReceptorFactura) => {
     setReenviandoId(facturaId)
     try {
       const response = await fetch('/api/facturacion/enviar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ facturaId }),
+        body: JSON.stringify({ facturaId, receptor: receptorNuevo }),
       })
       const data = await response.json().catch(() => null)
       if (!response.ok) {
         toast.error(data?.error || 'No se pudo reenviar el comprobante a SUNAT')
+        // Con `factura` en la respuesta los datos sí se guardaron, solo falló el envío.
+        if (data?.factura) await loadFacturas(fechaFactura)
         return
       }
       toast.success('Comprobante reenviado correctamente')
-      await loadData()
+      setFacturaACorregir(null)
+      await loadFacturas(fechaFactura)
     } finally {
       setReenviandoId(null)
     }
@@ -849,6 +891,16 @@ function FacturacionContent() {
                       placeholder={nuevoCliente.tipoDocumento === 'DNI' ? 'Número de DNI' : nuevoCliente.tipoDocumento === 'CE' ? 'Número de Carnet de Extranjería' : 'Número de RUC'}
                       className="rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
                     />
+                    {nuevoCliente.tipoDocumento !== 'CE' && (
+                      <ConsultaDocumento
+                        tipo={nuevoCliente.tipoDocumento}
+                        numero={nuevoCliente.numeroDocumento}
+                        onEncontrado={(c) => {
+                          setNuevoCliente((prev) => ({ ...prev, nombre: c.razonSocial || prev.nombre }))
+                          setRazonSocialConsultada({ ruc: c.ruc, razonSocial: c.razonSocial || '' })
+                        }}
+                      />
+                    )}
                   </div>
                   <div className="mt-3 flex gap-3">
                     <button
@@ -1081,6 +1133,15 @@ function FacturacionContent() {
                 </div>
               </div>
 
+              {form.tipo === 'FACTURA' && (
+                <ReceptorFacturaFields
+                  clave={clienteSeleccionado?.id}
+                  inicial={receptorDeCliente(clienteSeleccionado)}
+                  value={receptor}
+                  onChange={setReceptor}
+                />
+              )}
+
               <div>
                 <p className="text-sm font-medium text-slate-700">Productos adicionales</p>
                 <div className="mt-3 space-y-4">
@@ -1210,7 +1271,7 @@ function FacturacionContent() {
               <div className="flex flex-col gap-3 sm:flex-row">
                 <button
                   type="button"
-                  disabled={submitting || !form.clienteId || subtotal === 0 || pagosDescuadrados}
+                  disabled={submitting || !form.clienteId || subtotal === 0 || pagosDescuadrados || (form.tipo === 'FACTURA' && !receptorCompleto(receptor))}
                   onClick={() => void handleSubmit()}
                   className="btn-brand flex flex-1 items-center justify-center gap-2 disabled:opacity-60"
                 >
@@ -1230,6 +1291,44 @@ function FacturacionContent() {
                 )}
               </div>
             </div>
+              </div>
+            </div>
+          )}
+
+          {facturaACorregir && (
+            <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 px-4 py-8">
+              <div className="card-surface w-full max-w-2xl">
+                <h2 className="text-xl font-bold text-[#173d36]">Corregir RUC y reenviar</h2>
+                <p className="mt-1 text-sm text-slate-600">
+                  {facturaACorregir.numeracionComprobante} · {facturaACorregir.cliente.nombre} · S/ {facturaACorregir.total.toFixed(2)}. Se reenvía con el mismo número.
+                </p>
+                <div className="mt-4">
+                  <ReceptorFacturaFields
+                    clave={facturaACorregir.id}
+                    inicial={facturaACorregir.receptorRuc
+                      ? { ruc: facturaACorregir.receptorRuc, razonSocial: facturaACorregir.receptorRazonSocial || '', direccion: facturaACorregir.receptorDireccion || '' }
+                      : receptorDeCliente(facturaACorregir.cliente)}
+                    value={receptorCorregido}
+                    onChange={setReceptorCorregido}
+                  />
+                </div>
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    disabled={reenviandoId !== null || !receptorCompleto(receptorCorregido)}
+                    onClick={() => void handleReenviar(facturaACorregir.id, receptorCorregido)}
+                    className="btn-brand flex items-center gap-2 disabled:opacity-60"
+                  >
+                    {reenviandoId !== null && <Spinner />}
+                    {reenviandoId !== null ? 'Reenviando...' : 'Guardar y reenviar a SUNAT'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={reenviandoId !== null}
+                    onClick={() => setFacturaACorregir(null)}
+                    className="rounded-2xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600"
+                  >Cancelar</button>
+                </div>
               </div>
             </div>
           )}

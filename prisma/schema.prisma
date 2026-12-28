@@ -372,6 +372,12 @@ model Factura {
   cdr                         String?
   impresion                   Int          @default(1)
 
+  // Solo FACTURA: a quién se emitió. Puede ser una empresa distinta al cliente atendido, y queda
+  // fijo aunque luego cambie la ficha del cliente. (`ruc`, arriba, es el del emisor.)
+  receptorRuc         String?
+  receptorRazonSocial String?
+  receptorDireccion   String?
+
   // Pagos parciales por paquete (ver modelo Paquete): las NOTA_VENTA de abono y el
   // comprobante final consolidador comparten el mismo paqueteId.
   cuentaParaCierre   Boolean   @default(true)

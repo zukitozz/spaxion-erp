@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { Spinner } from '@/components/Spinner'
 import { Pagination } from '@/components/Pagination'
 import { useToast } from '@/components/Toast'
+import { ConsultaDocumento } from '@/components/ConsultaDocumento'
 
 interface Cliente {
   id: string
@@ -271,6 +272,22 @@ export default function ClientesPage() {
                   <input id="cliente-ruc" value={form.ruc} onChange={(event) => setForm((prev) => ({ ...prev, ruc: event.target.value }))} className="field mt-2" placeholder="Para factura" />
                 </div>
               </div>
+
+              <ConsultaDocumento
+                tipo="DNI"
+                numero={form.dni}
+                onEncontrado={(c) => setForm((prev) => ({ ...prev, nombre: prev.nombre.trim() ? prev.nombre : c.razonSocial || '' }))}
+                onUsarRuc={(c) => setForm((prev) => ({ ...prev, ruc: c.ruc, razonSocial: c.razonSocial || prev.razonSocial }))}
+              />
+              <ConsultaDocumento
+                tipo="RUC"
+                numero={form.ruc}
+                onEncontrado={(c) => setForm((prev) => ({
+                  ...prev,
+                  nombre: prev.nombre.trim() ? prev.nombre : c.razonSocial || '',
+                  razonSocial: c.razonSocial || prev.razonSocial,
+                }))}
+              />
 
               <div>
                 <label htmlFor="cliente-razon-social" className="block text-sm font-medium text-slate-700">Razón social</label>

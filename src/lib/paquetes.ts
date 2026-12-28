@@ -4,6 +4,7 @@ import { numeroALetras } from '@/lib/numeroALetras'
 import { CODIGO_SUNAT_TIPO_COMPROBANTE, TIPO_DOCUMENTO_CORRELATIVO } from '@/lib/comprobantes'
 import { enviarFacturaASunat } from '@/lib/enviarFactura'
 import { resolverPagosFactura } from '@/lib/pagos'
+import { resolverReceptor, type ReceptorFactura } from '@/lib/ruc'
 import type { MetodoPago } from '@prisma/client'
 
 const IGV_PORCENTAJE = Number(process.env.IGV_PORCENTAJE || '18')
@@ -169,6 +170,8 @@ export async function emitirComprobanteFinal(params: {
   notaIds: string[]
   tipo: 'BOLETA' | 'FACTURA' | 'NOTA_VENTA'
   usuarioId: string
+  /** Solo FACTURA: RUC al que se emite; sin él se usa el registrado del cliente. */
+  receptor?: unknown
 }) {
   const { paqueteId, notaIds, tipo, usuarioId } = params
   if (notaIds.length === 0) {
@@ -177,7 +180,7 @@ export async function emitirComprobanteFinal(params: {
 
   const paquete = await prisma.paquete.findUnique({
     where: { id: paqueteId },
-    include: { facturas: { where: { tipo: 'NOTA_VENTA', activo: true } } },
+    include: { cliente: true, facturas: { where: { tipo: 'NOTA_VENTA', activo: true } } },
   })
   if (!paquete) throw new PaqueteError('Paquete no encontrado')
   if (paquete.estado !== 'ABIERTO') throw new PaqueteError('El paquete ya fue cerrado')
@@ -193,6 +196,13 @@ export async function emitirComprobanteFinal(params: {
   const notasSeleccionadas = paquete.facturas.filter((factura) => notaIds.includes(factura.id))
   if (notasSeleccionadas.length !== notaIds.length) {
     throw new PaqueteError('Alguna nota de venta seleccionada no pertenece a este paquete o ya fue absorbida')
+  }
+
+  let receptor: ReceptorFactura | null = null
+  if (tipo === 'FACTURA') {
+    const resultado = resolverReceptor(params.receptor, paquete.cliente)
+    if ('error' in resultado) throw new PaqueteError(resultado.error)
+    receptor = resultado.receptor
   }
 
   const total = round2(notasSeleccionadas.reduce((sum, nota) => sum + nota.total, 0))
@@ -247,6 +257,7 @@ export async function emitirComprobanteFinal(params: {
         enviado: false,
         usuario: { connect: { id: usuarioId } },
         ruc: configuracion.ruc,
+        ...(receptor ? { receptorRuc: receptor.ruc, receptorRazonSocial: receptor.razonSocial, receptorDireccion: receptor.direccion || null } : {}),
       },
       include: { cliente: true, items: true },
     })
