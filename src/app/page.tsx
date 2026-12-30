@@ -2,6 +2,9 @@ import Link from 'next/link'
 import { BrandLogo } from '@/components/BrandLogo'
 import { prisma } from '@/lib/prisma'
 
+// Se consulta la configuración en cada visita: sin esto el build la lee de la BD y falla si está apagada.
+export const dynamic = 'force-dynamic'
+
 export default async function Home() {
   const configuracion = await prisma.configuracion.findUnique({ where: { id: 'default' }, select: { usaCabinas: true } })
 
